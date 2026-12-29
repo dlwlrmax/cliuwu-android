@@ -1,0 +1,113 @@
+# cliuwu Android — Goal & Plan
+
+## Goal
+
+App Android cá nhân kiểu Stremio/stremio-cliuwu: cài addon theo giao thức Stremio,
+duyệt catalog/search, xem metadata, chọn stream (TorBox/debrid HTTP), phát bằng
+libmpv kèm phụ đề/HTTP headers, lưu tiến độ và thư viện. Giao diện bám mockup
+OpenPencil (Ink/Tungsten, poster-led).
+
+**MVP pass khi:**
+1. Thêm URL addon thật → lưu manifest, bật/tắt, kéo sắp xếp.
+2. Home/Discover load catalog thật từ addon; search hoạt động.
+3. Detail lấy meta thật, chọn tập → stream picker lấy stream/subtitle thật.
+4. Tap stream → libmpv phát video; header `behaviorHints.proxyHeaders.request`
+   được truyền; subtitle addon load bằng `sub-add`.
+5. Thoát/mở lại → resume đúng vị trí; history/favorites còn sau restart.
+6. `testDebugUnitTest`, `lintDebug`, `assembleDebug` pass; test trên thiết bị thật.
+
+## Decisions
+
+- **Phạm vi:** app cá nhân, không phát hành Play Store. Android TV để Phase 5.
+- **Nguồn stream:** TorBox/debrid HTTP. Không có torrent engine trong app ở MVP.
+  Stream URL lấy từ addon (ví dụ Torrentio cấu hình TorBox, hoặc addon TorBox);
+  app không lưu hay log API key (key nằm trong URL addon).
+- **HTTP-only:** MVP chỉ phát stream `url` http(s). `infoHash`/nzb/rar để sau.
+- **Player:** libmpv qua `io.github.abdallahmehiz:mpv-android-lib:0.2.2` (GPL
+  do native lib; chấp nhận vì app cá nhân, không phân phối).
+- **DI:** `AppContainer` thủ công; không Hilt ở MVP.
+- **Build:** AGP 8.13.2, compileSdk/targetSdk 36, minSdk 26, Kotlin 2.3.21.
+  Bắt buộc JDK 21 (`JAVA_HOME=~/.local/share/jdks/temurin-21`).
+
+## Architecture
+
+```
+app/src/main/java/com/cliuwu/app/
+  data/
+    addon/      # protocol models, URL builder, HTTP client
+    local/      # Room DB, DAO, DataStore preferences
+    repository/ # addon repository, catalog/stream repositories
+  domain/model/
+  ui/theme/ ui/components/ ui/screens/
+  player/
+```
+
+Stack: Jetpack Compose Material 3, Navigation Compose, OkHttp, kotlinx.serialization,
+Room, DataStore, coroutines/Flow. Tests: JUnit + MockWebServer.
+
+## Addon / TorBox notes
+
+- Protocol paths: `/{resource}/{type}/{id}.json`; catalog extra args nối trực tiếp
+  trong path: `search=game%20of%20thrones&skip=0` (không encode `&`, `=`).
+- Stream data cần giữ: `url`, `name`, `description`, `behaviorHints.filename`,
+  `videoSize`, `videos`, `subtitles`, `behaviorHints.notWebReady`,
+  `behaviorHints.bingeGroup`, `behaviorHints.proxyHeaders.request/response`,
+  legacy `headers`.
+- TorBox resolved streams thường là HTTP URL + request headers. Nếu addon trả raw
+  torrent (`infoHash`) cần resolver TorBox API → để Phase 2/3 sau khi gặp addon cụ thể.
+- `usesCleartextTraffic` chỉ bật khi cần local server; stream TorBox dùng HTTPS.
+
+## Phases
+
+### Phase 0 — Scaffold (done)
+- Compose UI theo mockup, package `com.cliuwu.app`, build debug pass.
+
+### Phase 1 — Addon protocol + data foundation (done)
+- Dependencies: OkHttp, kotlinx.serialization, Room, DataStore, coroutines.
+- Models: manifest (resources string/object), catalog item, meta detail/video,
+  stream + behaviorHints/proxyHeaders, subtitle.
+- URL normalize + request builder; HTTP client với error mapping; JSON tolerant.
+- Room `addons` table + DAO; DataStore preferences; `AddonRepository` install /
+  toggle / remove / refresh.
+- Tests: URL, parse fixtures, MockWebServer integration, repository fake DAO.
+- **Exit:** tests pass, app builds, fixtures chứng minh parse addon thật + TorBox
+  header. ✅ 42 tests pass, lint 0 errors, debug APK built; evidence in
+  `docs/TDD_EVIDENCE.md`.
+
+### Phase 2 — Addon manager + catalog thật
+- UI addon manager nối repository; thêm URL từ clipboard; toggle/reorder/remove.
+- Catalog repository: gọi tất cả addon bật; home rails; discover/search/filter.
+- Detail fetch meta thật; stream/subtitle fetch từ các addon hỗ trợ.
+- **Exit:** dùng addon thật (Cinemeta + Torrentio/TorBox) load được dữ liệu.
+
+### Phase 3 — Player libmpv
+- Tích hợp `mpv-android-lib`; Surface lifecycle; `http-header-fields`;
+  `sub-add`; resume; PiP/foreground nếu cần.
+- **Exit:** phát stream TorBox 1080p có phụ đề; resume sau khi thoát.
+
+### Phase 4 — Library + autoplay
+- Room bảng history/favorites/progress; continue watching thật; autoplay tập kế;
+  bingeGroup; account sync optional.
+- **Exit:** dữ liệu sống qua restart; tự động chuyển tập.
+
+### Phase 5 — Polish + Android TV
+- D-pad focus, TV navigation rail, lỗi/empty/loading, lint, release signing, docs.
+- **Exit:** release APK cài được; TV test nếu có thiết bị.
+
+## Verification
+
+```bash
+cd ~/github/cliuwu-android
+export JAVA_HOME="$HOME/.local/share/jdks/temurin-21"
+export PATH="$JAVA_HOME/bin:$PATH"
+./gradlew :app:testDebugUnitTest --console=plain
+./gradlew :app:lintDebug :app:assembleDebug --console=plain
+```
+
+## Risks / limits
+
+- Không có thiết bị adb hiện tại → verify cài/chạy thủ công sau.
+- URL TorBox/debrid có thể hết hạn hoặc cần headers; parser giữ nguyên headers.
+- GPL libmpv chỉ ổn vì app cá nhân, không phân phối.
+- Addon bên thứ ba có thể trả JSON lệch spec; parser dùng `ignoreUnknownKeys` và
+  default an toàn.

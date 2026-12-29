@@ -1,0 +1,14 @@
+{
+  "subtitles": [
+    {
+      "id": "sub-vi",
+      "url": "https://example.com/subtitles/vi.srt",
+      "lang": "vie",
+      "label": "Tiếng Việt"
+    },
+    {
+      "url": "https://example.com/subtitles/en.srt",
+      "lang": "eng"
+    }
+  ]
+}

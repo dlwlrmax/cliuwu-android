@@ -1,0 +1,41 @@
+{
+  "id": "org.cliuwu.test",
+  "version": "1.2.3",
+  "name": "Test Addon",
+  "description": "Fixture addon for cliuwu tests",
+  "types": ["movie", "series"],
+  "resources": [
+    "catalog",
+    {
+      "name": "stream",
+      "types": ["movie", "series"],
+      "idPrefixes": ["tt", "tb"]
+    },
+    {
+      "name": "meta",
+      "types": ["series"]
+    },
+    "subtitles"
+  ],
+  "catalogs": [
+    {
+      "type": "movie",
+      "id": "top",
+      "name": "Top Movies",
+      "extra": [
+        { "name": "search", "isRequired": false },
+        { "name": "genre", "options": ["Action", "Drama"] },
+        { "name": "skip", "isRequired": false }
+      ]
+    }
+  ],
+  "idPrefixes": ["tt"],
+  "background": "https://example.com/bg.jpg",
+  "logo": "https://example.com/logo.png",
+  "behaviorHints": {
+    "adult": false,
+    "p2p": false,
+    "configurable": false,
+    "configurationRequired": false
+  }
+}

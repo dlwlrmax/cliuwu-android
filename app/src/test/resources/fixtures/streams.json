@@ -1,0 +1,43 @@
+{
+  "streams": [
+    {
+      "name": "TorBox",
+      "description": "1080p WEB-DL\n4.2 GB",
+      "url": "https://store.torbox.example/stream.mkv",
+      "behaviorHints": {
+        "filename": "Show.S01E01.1080p.mkv",
+        "videoSize": 4200000000,
+        "notWebReady": true,
+        "bingeGroup": "torbox-1080p",
+        "proxyHeaders": {
+          "request": {
+            "Authorization": "Bearer token-123",
+            "User-Agent": "cliuwu"
+          }
+        }
+      }
+    },
+    {
+      "name": "Torrentio",
+      "title": "720p HDTV",
+      "infoHash": "abc123",
+      "fileIdx": 1,
+      "sources": ["tracker:udp://tracker.example:80"]
+    },
+    {
+      "name": "Legacy",
+      "url": "http://legacy.example/video.mp4",
+      "headers": {
+        "Referer": "https://example.com",
+        "Authorization": "Legacy"
+      },
+      "behaviorHints": {
+        "proxyHeaders": {
+          "request": {
+            "Authorization": "Proxy"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "metas": [
+    {
+      "id": "tt1234567",
+      "type": "movie",
+      "name": "Đêm Sâu Không Đáy",
+      "poster": "https://example.com/poster.jpg",
+      "posterShape": "poster",
+      "background": "https://example.com/backdrop.jpg",
+      "logo": "https://example.com/logo.png",
+      "description": "Một trạm nghiên cứu ngoài khơi nhận tín hiệu lạ.",
+      "releaseInfo": "2026",
+      "imdbRating": "8.4",
+      "genres": ["Sci-Fi", "Bí ẩn"],
+      "cast": ["Linh", "Minh"],
+      "runtime": "112 min"
+    },
+    {
+      "id": "tt9999999",
+      "type": "movie",
+      "name": "Numeral Rating",
+      "poster": "https://example.com/poster2.jpg",
+      "imdbRating": 7.9
+    }
+  ]
+}
