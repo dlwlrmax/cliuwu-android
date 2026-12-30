@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -6,6 +7,47 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+}
+
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+val hasReleaseKeystore = keystorePropertiesFile.exists()
+val releaseKeystoreValues = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+    .associateWith { keystoreProperties.getProperty(it)?.trim().orEmpty() }
+if (hasReleaseKeystore) {
+    val missingKeys = releaseKeystoreValues.filterValues { it.isBlank() }.keys
+    if (missingKeys.isNotEmpty()) {
+        throw GradleException(
+            "keystore.properties is missing required keys: ${missingKeys.joinToString()}",
+        )
+    }
+    val releaseKeystoreFile = rootProject.file(releaseKeystoreValues.getValue("storeFile"))
+    if (!releaseKeystoreFile.isFile) {
+        throw GradleException("Release keystore not found: ${releaseKeystoreFile.absolutePath}")
+    }
+}
+val allowDebugReleaseSigning =
+    providers.gradleProperty("cliuwu.allowDebugReleaseSigning").orNull == "true"
+gradle.taskGraph.whenReady {
+    val wantsRelease = allTasks.any { task ->
+        task.project == project &&
+            task.name.contains("Release", ignoreCase = true) &&
+            (task.name.startsWith("assemble") ||
+                task.name.startsWith("bundle") ||
+                task.name.startsWith("package") ||
+                task.name.startsWith("sign"))
+    }
+    if (wantsRelease && !hasReleaseKeystore && !allowDebugReleaseSigning) {
+        throw GradleException(
+            "Release signing is not configured. Create keystore.properties with " +
+                "storeFile/storePassword/keyAlias/keyPassword, or pass " +
+                "-Pcliuwu.allowDebugReleaseSigning=true for local non-shippable smoke builds.",
+        )
+    }
 }
 
 android {
@@ -21,8 +63,21 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = rootProject.file(releaseKeystoreValues.getValue("storeFile"))
+                storePassword = releaseKeystoreValues.getValue("storePassword")
+                keyAlias = releaseKeystoreValues.getValue("keyAlias")
+                keyPassword = releaseKeystoreValues.getValue("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
+                ?: if (allowDebugReleaseSigning) signingConfigs.getByName("debug") else null
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

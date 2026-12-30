@@ -84,6 +84,7 @@ import com.cliuwu.app.data.repository.SubtitleOption
 import com.cliuwu.app.ui.components.ArtBackdrop
 import com.cliuwu.app.ui.components.EmptyHint
 import com.cliuwu.app.ui.components.ErrorState
+import com.cliuwu.app.ui.components.focusRing
 import com.cliuwu.app.ui.components.LoadingState
 import com.cliuwu.app.ui.components.Tag
 import com.cliuwu.app.ui.theme.Border
@@ -470,6 +471,7 @@ private fun RoundIconButton(
             .size(44.dp)
             .clip(CircleShape)
             .background(Ink.copy(alpha = 0.5f))
+            .focusRing(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -517,6 +519,7 @@ private fun EpisodeRow(
                 if (selected) Tungsten else Color.Transparent,
                 RoundedCornerShape(14.dp),
             )
+            .focusRing(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -666,6 +669,7 @@ private fun StreamPickerSheet(
                                     onClick = { filter = item },
                                     label = { Text(item, style = MaterialTheme.typography.labelMedium) },
                                     shape = RoundedCornerShape(50),
+                                    modifier = Modifier.focusRing(RoundedCornerShape(50)),
                                     colors = FilterChipDefaults.filterChipColors(
                                         containerColor = Elevated,
                                         labelColor = Muted,
@@ -813,6 +817,7 @@ private fun SourceRow(option: StreamOption, onClick: () -> Unit) {
             .clip(RoundedCornerShape(14.dp))
             .background(Elevated)
             .border(1.dp, Border, RoundedCornerShape(14.dp))
+            .focusRing(RoundedCornerShape(14.dp))
             .clickable(enabled = option.isPlayable, onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,

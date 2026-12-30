@@ -19,10 +19,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,6 +41,14 @@ import com.cliuwu.app.ui.theme.Ivory
 import com.cliuwu.app.ui.theme.Muted
 import com.cliuwu.app.ui.theme.Surface
 import com.cliuwu.app.ui.theme.Tungsten
+
+@Composable
+fun Modifier.focusRing(shape: Shape = RoundedCornerShape(12.dp)): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    return this
+        .onFocusChanged { focused = it.isFocused }
+        .border(2.dp, if (focused) Tungsten else Color.Transparent, shape)
+}
 
 @Composable
 fun BrandHeader(onProfileClick: () -> Unit = {}) {
@@ -65,6 +79,7 @@ fun BrandHeader(onProfileClick: () -> Unit = {}) {
                 .clip(CircleShape)
                 .background(Elevated)
                 .border(1.dp, Border, CircleShape)
+                .focusRing(CircleShape)
                 .clickable(onClick = onProfileClick),
             contentAlignment = Alignment.Center,
         ) {
@@ -104,6 +119,7 @@ fun SectionHeader(
                 color = Muted,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
+                    .focusRing(RoundedCornerShape(8.dp))
                     .clickable(enabled = onAction != null) { onAction?.invoke() }
                     .padding(horizontal = 4.dp, vertical = 4.dp),
             )
@@ -121,6 +137,7 @@ fun PosterCard(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
+            .focusRing(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
     ) {
         Box(

@@ -47,6 +47,7 @@ import com.cliuwu.app.data.repository.InstalledAddon
 import com.cliuwu.app.ui.components.EmptyHint
 import com.cliuwu.app.ui.components.ErrorState
 import com.cliuwu.app.ui.components.PosterCard
+import com.cliuwu.app.ui.components.focusRing
 import com.cliuwu.app.ui.theme.Border
 import com.cliuwu.app.ui.theme.Ink
 import com.cliuwu.app.ui.theme.Ivory
@@ -170,6 +171,7 @@ fun DiscoverScreen(
                     onClick = { type = value },
                     label = { Text(label, style = MaterialTheme.typography.labelMedium) },
                     shape = RoundedCornerShape(50),
+                    modifier = Modifier.focusRing(RoundedCornerShape(50)),
                     colors = FilterChipDefaults.filterChipColors(
                         containerColor = Surface,
                         labelColor = Muted,
@@ -278,6 +280,7 @@ private fun GenreChip(label: String, selected: Boolean, onClick: () -> Unit) {
         onClick = onClick,
         label = { Text(label, style = MaterialTheme.typography.labelMedium) },
         shape = RoundedCornerShape(50),
+        modifier = Modifier.focusRing(RoundedCornerShape(50)),
         colors = FilterChipDefaults.filterChipColors(
             containerColor = Surface,
             labelColor = Muted,

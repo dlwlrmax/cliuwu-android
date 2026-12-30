@@ -118,15 +118,41 @@ Room, DataStore, coroutines/Flow, Coil 3 images. Tests: JUnit + MockWebServer.
 ### Phase 5 — Polish + Android TV
 - D-pad focus, TV navigation rail, lỗi/empty/loading, lint, release signing, docs.
 - **Exit:** release APK cài được; TV test nếu có thiết bị.
+- Implemented: `AppLayoutPolicy` (`navigationLayout` dùng rail cho TV hoặc
+  màn hình ≥600dp, bottom bar cho điện thoại dưới 600dp; `playerKeyCommand` map
+  D-pad center/enter/numpad-enter/button A → toggle, play-pause → toggle,
+  `MEDIA_PLAY`/`MEDIA_PAUSE` → lệnh play/pause idempotent riêng, trái/rewind →
+  lùi 10s, phải/fast-forward → tiến 10s); `PlayerScreen` dùng `onKeyEvent` sau
+  child để control đang focus nhận D-pad trước, bỏ qua key repeat cho
+  toggle/play/pause, focus ring 2dp màu Tungsten trên control/player/chip/card;
+  manifest thêm leanback + touchscreen not-required, `LEANBACK_LAUNCHER`, banner
+  PNG 320×180 có chữ `cliuwu` (`drawable-nodpi`); rail layout padding
+  navigation-bar insets.
+- Release signing đọc `keystore.properties` ở root (đã gitignore; keystore đặt
+  ngoài repo tại `~/.local/share/cliuwu/release.keystore`). Thiếu/incomplete
+  properties hoặc thiếu keystore thì `assembleRelease` fail rõ ràng; chỉ local
+  smoke build được opt-in debug signing bằng
+  `-Pcliuwu.allowDebugReleaseSigning=true`. Không commit khóa.
+- Checked after oracle fixes: **128 JVM tests pass** (0 failures/errors/skipped),
+  lint **0 errors** (20 warnings: 19 dependency-version notices + 1 pre-existing
+  obsolete `mipmap-anydpi-v26`), debug + release APK built, missing-keystore
+  release fail và debug opt-in release thành công đã kiểm, release APK 202 MB
+  signed v2 (custom cert) cài và chạy trên CPH1912 Android 8.1 (launch smoke,
+  screenshot), 3 instrumented device tests pass. Evidence in
+  `docs/TDD_EVIDENCE.md`.
+- Remaining: chưa có Android TV/emulator TV để test thực tế rail + D-pad focus;
+  hành vi rail/key map mới được unit-test; live TorBox playback/autoplay vẫn chờ
+  nguồn thật.
 
 ## Verification
 
 ```bash
 cd ~/github/cliuwu-android
 export JAVA_HOME="$HOME/.local/share/jdks/temurin-21"
-export PATH="$JAVA_HOME/bin:$PATH"
+export ANDROID_HOME="$HOME/.local/share/android-sdk"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
 ./gradlew :app:testDebugUnitTest --console=plain
-./gradlew :app:lintDebug :app:assembleDebug --console=plain
+./gradlew :app:lintDebug :app:assembleDebug :app:assembleRelease --console=plain
 ANDROID_SERIAL=GYZSKNJJTCUWEUPJ ./gradlew :app:connectedDebugAndroidTest --console=plain
 ```
 

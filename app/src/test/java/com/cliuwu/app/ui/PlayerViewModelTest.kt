@@ -366,6 +366,35 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun playAndPauseAreIdempotentAndPlayReplaysEnded() {
+        val engine = FakeEngine()
+        val viewModel = createViewModel(engine = engine)
+        engine.stateValue = EngineState(
+            ready = true,
+            paused = true,
+            positionSeconds = 20.0,
+            durationSeconds = 600.0,
+        )
+
+        viewModel.play()
+        viewModel.play()
+        assertEquals(listOf(false), engine.pauseCalls)
+
+        viewModel.pause()
+        viewModel.pause()
+        assertEquals(listOf(false, true), engine.pauseCalls)
+
+        engine.stateValue = engine.stateValue.copy(
+            paused = true,
+            ended = true,
+            positionSeconds = 600.0,
+        )
+        viewModel.play()
+        assertEquals(2, engine.loadCalls)
+        assertNull(engine.loadedOptions?.startSeconds)
+    }
+
+    @Test
     fun replayClearsStartPositionAndReloadsUrl() {
         val engine = FakeEngine()
         val store = FakeResumeStore(initialPositionMs = 120_000L)

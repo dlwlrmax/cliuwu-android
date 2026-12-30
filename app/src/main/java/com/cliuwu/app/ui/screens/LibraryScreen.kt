@@ -39,6 +39,7 @@ import com.cliuwu.app.data.MediaItem
 import com.cliuwu.app.data.repository.HistoryItem
 import com.cliuwu.app.data.repository.LibraryRepository
 import com.cliuwu.app.ui.components.EmptyHint
+import com.cliuwu.app.ui.components.focusRing
 import com.cliuwu.app.ui.components.PosterCard
 import com.cliuwu.app.ui.theme.Border
 import com.cliuwu.app.ui.theme.Ink
@@ -93,6 +94,7 @@ fun LibraryScreen(
                         .weight(1f)
                         .clip(RoundedCornerShape(50))
                         .background(if (selected) Tungsten else Color.Transparent)
+                        .focusRing(RoundedCornerShape(50))
                         .clickable { tab = label }
                         .padding(vertical = 9.dp),
                     contentAlignment = Alignment.Center,
@@ -228,6 +230,7 @@ private fun HistoryList(
                     .clip(RoundedCornerShape(16.dp))
                     .background(Surface)
                     .border(1.dp, Border, RoundedCornerShape(16.dp))
+                    .focusRing(RoundedCornerShape(16.dp))
                     .clickable { onOpenDetail(item.mediaType, item.mediaId) }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,

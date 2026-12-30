@@ -5,11 +5,14 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.SurfaceHolder
+import android.util.Log
+import android.view.KeyEvent
 import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,15 +49,28 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,8 +86,11 @@ import com.cliuwu.app.data.repository.CatalogRepository
 import com.cliuwu.app.data.repository.PlaybackLibrary
 import com.cliuwu.app.data.repository.PlaybackSelection
 import com.cliuwu.app.player.MpvPlayerEngine
+import com.cliuwu.app.ui.PlayerKeyCommand
 import com.cliuwu.app.ui.PlayerViewModel
+import com.cliuwu.app.ui.playerKeyCommand
 import com.cliuwu.app.ui.components.EmptyHint
+import com.cliuwu.app.ui.components.focusRing
 import com.cliuwu.app.ui.theme.Ink
 import com.cliuwu.app.ui.theme.Ivory
 import com.cliuwu.app.ui.theme.Muted
@@ -98,7 +117,8 @@ fun PlayerScreen(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .statusBarsPadding()
-                    .padding(6.dp),
+                    .padding(6.dp)
+                    .focusRing(CircleShape),
             ) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Quay lại", tint = Ivory)
             }
@@ -150,10 +170,54 @@ fun PlayerScreen(
     }
     BackHandler(onBack = handleBack)
 
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(activeSelection.videoId) {
+        withFrameNanos { }
+        try {
+            focusRequester.requestFocus()
+        } catch (error: IllegalStateException) {
+            Log.w("PlayerScreen", "Unable to focus player root", error)
+        }
+    }
+    val pressedKeys = remember { mutableSetOf<Int>() }
+    var playerRootFocused by remember { mutableStateOf(false) }
+    val handlePlayerKey: (KeyEvent) -> Boolean = { event ->
+        val command = playerKeyCommand(event.keyCode, playerRootFocused = playerRootFocused)
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (command == PlayerKeyCommand.NONE) {
+                    false
+                } else {
+                    val shouldAct = event.repeatCount == 0 ||
+                        command == PlayerKeyCommand.SEEK_BACK ||
+                        command == PlayerKeyCommand.SEEK_FORWARD
+                    if (shouldAct) {
+                        when (command) {
+                            PlayerKeyCommand.TOGGLE_PLAY -> viewModel.togglePlay()
+                            PlayerKeyCommand.PLAY -> viewModel.play()
+                            PlayerKeyCommand.PAUSE -> viewModel.pause()
+                            PlayerKeyCommand.SEEK_BACK -> viewModel.seekBy(-10.0)
+                            PlayerKeyCommand.SEEK_FORWARD -> viewModel.seekBy(10.0)
+                            PlayerKeyCommand.NONE -> Unit
+                        }
+                    }
+                    pressedKeys += event.keyCode
+                    true
+                }
+            }
+            KeyEvent.ACTION_UP -> pressedKeys.remove(event.keyCode)
+            else -> pressedKeys.contains(event.keyCode)
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(Color.Black)
+            .focusRequester(focusRequester)
+            .onFocusChanged { playerRootFocused = it.isFocused }
+            .onKeyEvent { event -> handlePlayerKey(event.nativeKeyEvent) }
+            .focusable(),
     ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -168,7 +232,10 @@ fun PlayerScreen(
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = handleBack) {
+            IconButton(
+                onClick = handleBack,
+                modifier = Modifier.focusRing(CircleShape),
+            ) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Quay lại", tint = Ivory)
             }
             Column(Modifier.weight(1f)) {
@@ -189,7 +256,10 @@ fun PlayerScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = {}) {
+            IconButton(
+                onClick = {},
+                modifier = Modifier.focusRing(CircleShape),
+            ) {
                 Icon(Icons.Rounded.MoreVert, contentDescription = "Thêm", tint = Ivory)
             }
         }
@@ -225,7 +295,9 @@ fun PlayerScreen(
                 ControlCircle(size = 48.dp) {
                     IconButton(
                         onClick = { viewModel.seekBy(-10.0) },
-                        modifier = Modifier.size(48.dp),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .focusRing(CircleShape),
                     ) {
                         Icon(Icons.Rounded.Replay10, contentDescription = "Lùi 10 giây", tint = Ivory)
                     }
@@ -237,7 +309,9 @@ fun PlayerScreen(
                 ) {
                     IconButton(
                         onClick = viewModel::togglePlay,
-                        modifier = Modifier.size(64.dp),
+                        modifier = Modifier
+                            .size(64.dp)
+                            .focusRing(CircleShape),
                     ) {
                         Icon(
                             imageVector = when {
@@ -258,7 +332,9 @@ fun PlayerScreen(
                 ControlCircle(size = 48.dp) {
                     IconButton(
                         onClick = { viewModel.seekBy(10.0) },
-                        modifier = Modifier.size(48.dp),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .focusRing(CircleShape),
                     ) {
                         Icon(Icons.Rounded.Forward10, contentDescription = "Tiến 10 giây", tint = Ivory)
                     }
@@ -285,6 +361,7 @@ fun PlayerScreen(
             val elapsedSeconds = draggingFraction?.let { (duration * it).toInt() }
                 ?: state.positionSeconds.toInt()
             val remainingSeconds = (duration.toInt() - elapsedSeconds).coerceAtLeast(0)
+            val focusManager = LocalFocusManager.current
 
             Slider(
                 value = sliderFraction,
@@ -294,6 +371,23 @@ fun PlayerScreen(
                     draggingFraction = null
                 },
                 enabled = state.ready && !state.ended && duration > 0.0,
+                modifier = Modifier
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown &&
+                            (event.key == Key.DirectionUp || event.key == Key.DirectionDown)
+                        ) {
+                            val direction = if (event.key == Key.DirectionUp) {
+                                FocusDirection.Up
+                            } else {
+                                FocusDirection.Down
+                            }
+                            focusManager.moveFocus(direction)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    .focusRing(RoundedCornerShape(50)),
                 colors = SliderDefaults.colors(
                     thumbColor = Ivory,
                     activeTrackColor = Tungsten,
@@ -323,7 +417,11 @@ fun PlayerScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = viewModel::togglePlay, enabled = state.ready) {
+                IconButton(
+                    onClick = viewModel::togglePlay,
+                    enabled = state.ready,
+                    modifier = Modifier.focusRing(CircleShape),
+                ) {
                     Icon(
                         imageVector = if (state.paused || state.ended) {
                             Icons.Rounded.PlayArrow
@@ -334,20 +432,36 @@ fun PlayerScreen(
                         tint = Ivory,
                     )
                 }
-                IconButton(onClick = {}, enabled = false) {
+                IconButton(
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier.focusRing(CircleShape),
+                ) {
                     Icon(Icons.Rounded.SkipNext, contentDescription = "Tập tiếp theo", tint = Muted)
                 }
-                IconButton(onClick = {}, enabled = false) {
+                IconButton(
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier.focusRing(CircleShape),
+                ) {
                     Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = "Âm lượng", tint = Muted)
                 }
                 Spacer(Modifier.weight(1f))
                 TextButtonLabel(if (subtitleCount > 0) "CC $subtitleCount" else "CC")
                 Spacer(Modifier.width(14.dp))
                 TextButtonLabel("1.0×")
-                IconButton(onClick = {}, enabled = false) {
+                IconButton(
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier.focusRing(CircleShape),
+                ) {
                     Icon(Icons.Rounded.Settings, contentDescription = "Cài đặt player", tint = Muted)
                 }
-                IconButton(onClick = {}, enabled = false) {
+                IconButton(
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier.focusRing(CircleShape),
+                ) {
                     Icon(Icons.Rounded.Fullscreen, contentDescription = "Toàn màn hình", tint = Muted)
                 }
             }
@@ -411,7 +525,10 @@ private fun PlayerErrorOverlay(
                 textAlign = TextAlign.Center,
             )
             if (canRetry) {
-                Button(onClick = onRetry) {
+                Button(
+                    onClick = onRetry,
+                    modifier = Modifier.focusRing(RoundedCornerShape(50)),
+                ) {
                     Text("Thử lại")
                 }
             }

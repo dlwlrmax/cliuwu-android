@@ -120,6 +120,22 @@ class PlayerViewModel(
         }
     }
 
+    fun play() {
+        val state = engineState.value
+        if (!state.ready) return
+        if (state.ended) {
+            replay()
+        } else if (state.paused) {
+            engine.setPaused(false)
+        }
+    }
+
+    fun pause() {
+        val state = engineState.value
+        if (!state.ready || state.ended || state.paused) return
+        engine.setPaused(true)
+    }
+
     fun seekBy(deltaSeconds: Double) {
         val state = engineState.value
         if (!state.ready || state.ended) return

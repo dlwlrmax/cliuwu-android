@@ -1,8 +1,12 @@
 package com.cliuwu.app
 
+import android.content.res.Configuration
 import android.net.Uri
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Extension
@@ -14,11 +18,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -37,6 +47,8 @@ import com.cliuwu.app.ui.screens.HomeScreen
 import com.cliuwu.app.ui.screens.LibraryScreen
 import com.cliuwu.app.ui.PlaybackViewModel
 import com.cliuwu.app.ui.screens.PlayerScreen
+import com.cliuwu.app.ui.NavigationLayout
+import com.cliuwu.app.ui.navigationLayout
 import com.cliuwu.app.ui.theme.Ink
 import com.cliuwu.app.ui.theme.Muted
 import com.cliuwu.app.ui.theme.Surface
@@ -60,7 +72,15 @@ fun CliuwuApp(container: AppContainer) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val showBottomBar = topLevelDestinations.any { it.route == currentRoute }
+    val showNavigation = topLevelDestinations.any { it.route == currentRoute }
+    val configuration = LocalConfiguration.current
+    val isTelevision = configuration.uiMode and Configuration.UI_MODE_TYPE_MASK ==
+        Configuration.UI_MODE_TYPE_TELEVISION
+    val density = LocalDensity.current
+    val screenWidthDp = with(density) { LocalWindowInfo.current.containerSize.width.toDp().value.toInt() }
+    val layout = navigationLayout(isTelevision = isTelevision, screenWidthDp = screenWidthDp)
+    val showBottomBar = showNavigation && layout == NavigationLayout.BOTTOM_BAR
+    val showRail = showNavigation && layout == NavigationLayout.RAIL
     val playbackViewModel: PlaybackViewModel = viewModel()
 
     val navigateTopLevel: (String) -> Unit = { route ->
@@ -93,13 +113,25 @@ fun CliuwuApp(container: AppContainer) {
             }
         },
     ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = "home",
+        Row(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            if (showRail) {
+                CliuwuNavigationRail(
+                    navController = navController,
+                    currentRoute = currentRoute,
+                )
+            }
+            NavHost(
+                navController = navController,
+                startDestination = "home",
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .then(if (showRail) Modifier.navigationBarsPadding() else Modifier),
+            ) {
             composable("home") {
                 HomeScreen(
                     catalog = container.catalogRepository,
@@ -167,6 +199,7 @@ fun CliuwuApp(container: AppContainer) {
                     onBack = { navController.popBackStack() },
                 )
             }
+            }
         }
     }
 }
@@ -208,6 +241,54 @@ private fun CliuwuBottomBar(
                     )
                 },
                 colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = Ink,
+                    selectedTextColor = Tungsten,
+                    indicatorColor = Tungsten,
+                    unselectedIconColor = Muted,
+                    unselectedTextColor = Muted,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CliuwuNavigationRail(
+    navController: NavHostController,
+    currentRoute: String?,
+) {
+    NavigationRail(
+        containerColor = Surface,
+        contentColor = Muted,
+    ) {
+        topLevelDestinations.forEach { destination ->
+            val selected = destination.route == currentRoute
+            NavigationRailItem(
+                selected = selected,
+                onClick = {
+                    if (!selected) {
+                        navController.navigate(destination.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                },
+                icon = {
+                    Icon(
+                        imageVector = destination.icon,
+                        contentDescription = destination.label,
+                    )
+                },
+                label = {
+                    Text(
+                        text = destination.label,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                },
+                colors = NavigationRailItemDefaults.colors(
                     selectedIconColor = Ink,
                     selectedTextColor = Tungsten,
                     indicatorColor = Tungsten,

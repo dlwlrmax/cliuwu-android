@@ -474,3 +474,139 @@ before final verification:
 - Account sync remains optional/deferred.
 - Autoplay loops through remaining episodes and falls back to first playable;
   exhaustion/fetch failure silently stops (no dedicated error UI yet).
+
+# TDD Evidence — Phase 5 (polish + Android TV)
+
+Date: 2026-12-30
+
+## Test journeys
+
+1. **Navigation layout** — phone portrait (411dp) uses bottom bar; Android TV
+   (TV UI mode) uses navigation rail; wide screen ≥600dp uses rail even
+   without TV UI mode; 599dp remains bottom bar.
+2. **Player D-pad mapping** — center/enter/numpad enter/button A/play-pause
+   toggle playback; dedicated media play/pause map to idempotent `PLAY`/`PAUSE`;
+   left/rewind seek back 10s; right/fast-forward seek forward 10s; unrelated
+   keys map to `NONE`.
+3. **Release installability** — signed release APK installs and launches on
+   physical device without fatal exception.
+4. **TV manifest/resources** — leanback feature optional, touchscreen not
+   required, `LEANBACK_LAUNCHER` category and TV banner present.
+
+## RED evidence
+
+Added `app/src/test/java/com/cliuwu/app/ui/AppLayoutPolicyTest.kt` first.
+
+Command:
+```bash
+./gradlew :app:testDebugUnitTest --tests 'com.cliuwu.app.ui.AppLayoutPolicyTest' --console=plain
+```
+
+Result: failed at `:app:compileDebugUnitTestKotlin` with unresolved
+`NavigationLayout`, `navigationLayout`, `PlayerKeyCommand`, `playerKeyCommand`
+(expected pre-implementation red). Exit 1; log `/tmp/opencode/phase5-red.log`.
+
+After oracle review, added `PLAY`/`PAUSE` mapping and idempotent
+`PlayerViewModel.play()/pause()` tests first. Targeted command failed at
+`:app:compileDebugUnitTestKotlin` with unresolved `PLAY`, `PAUSE`, `play`,
+`pause` (expected red). Exit 1; log `/tmp/opencode/phase5-oracle-red.log`.
+
+## GREEN evidence
+
+Implemented `AppLayoutPolicy.kt`, focus rings, TV manifest/banner, rail/bottom
+layout, player key handling, and release signing config.
+
+Commands/evidence:
+- Targeted: `./gradlew :app:testDebugUnitTest --tests 'com.cliuwu.app.ui.AppLayoutPolicyTest' --console=plain`
+  — exit 0; log `/tmp/opencode/phase5-green1.log`.
+- Final combined after oracle fixes: `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease --console=plain`
+  — exit 0; log `/tmp/opencode/phase5-oracle-final.log`. Banner PNG then moved
+  from `drawable-xhdpi` to `drawable-nodpi` to clear `IconMissingDensityFolder`;
+  rerun `./gradlew :app:lintDebug :app:assembleDebug :app:assembleRelease --console=plain`
+  exit 0; log `/tmp/opencode/phase5-lint-nodpi.log`.
+- Final oracle follow-up verification rerun: `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease --console=plain`
+  exit 0; log `/tmp/opencode/phase5-oracle2-final.log`.
+- JUnit XML: **128 tests, 0 failures, 0 errors, 0 skipped** (122 previous +
+  5 `AppLayoutPolicyTest` + 1 `PlayerViewModelTest` oracle regression).
+- Lint: **0 errors, 20 warnings** (`NewerVersionAvailable` 9,
+  `GradleDependency` 8, `AndroidGradlePluginVersion` 2, pre-existing
+  `ObsoleteSdkInt` 1).
+- APKs: `app/build/outputs/apk/debug/app-debug.apk` (209 MB),
+  `app/build/outputs/apk/release/app-release.apk` (202 MB).
+- Release signature: `apksigner verify --print-certs` exit 0, v2 scheme true,
+  signer `CN=cliuwu, OU=Personal, O=cliuwu, L=Home, ST=Home, C=VN`,
+  SHA-256 `afad8ae4093ebc657a54386b8672077554e18f39cdd2cc0050de126368d0cd34`.
+  Keystore/properties are local and ignored by git.
+- Release signing failure/opt-in checks: temporarily moved
+  `keystore.properties` aside. Aggregate `./gradlew build` exited 1 with
+  "Release signing is not configured" (`/tmp/opencode/phase5-nokeystore-build.log`);
+  `./gradlew :app:assembleDebug` exited 0 (no release tasks); opt-in
+  `./gradlew assembleRelease -Pcliuwu.allowDebugReleaseSigning=true` exited 0
+  (`/tmp/opencode/phase5-nokeystore-optin.log`); restored properties and
+  rebuilt signed release, verified custom certificate SHA-256
+  `afad8ae4093ebc657a54386b8672077554e18f39cdd2cc0050de126368d0cd34`.
+- Device instrumented tests: `ANDROID_SERIAL=GYZSKNJJTCUWEUPJ ./gradlew :app:connectedDebugAndroidTest --console=plain`
+  — exit 0; 3 tests passed on CPH1912 API 27; log
+  `/tmp/opencode/phase5-oracle2-connected.log`.
+- Release install/launch smoke on CPH1912 after final oracle fixes: `adb install`
+  success; `adb shell am start -W -n com.cliuwu.app/.MainActivity` status ok;
+  process PID running; no fatal logcat; awake non-black screenshot
+  `/tmp/opencode/phase5-release-final3.png` (720×1520).
+- `git diff --check`: exit 0.
+
+## Oracle review (Phase 5)
+
+Read-only oracle review reported 2 High, 4 Medium, 4 Low findings; all fixed:
+- High: release fallback to debug signing -> strict validation + explicit local
+  opt-in only, failure check recorded above.
+- High: root `onPreviewKeyEvent` stealing keys from focused controls -> switched
+  to post-child `onKeyEvent`, track/consume matching key ups, focus player
+  surface/controls with rings.
+- Medium: dedicated play/pause keys toggled incorrectly and repeats toggled ->
+  `PLAY`/`PAUSE` commands + idempotent `PlayerViewModel.play()/pause()`, ignore
+  repeats for toggles; regression test added.
+- Medium: rail layout ignored navigation-bar insets -> `navigationBarsPadding()`
+  in rail mode.
+- Medium: FeaturedBanner duplicate focus targets/rings -> single Button target;
+  `focusRing` uses `isFocused` only.
+- Medium: player controls lacked focus rings -> added to Back/More/transport/
+  Slider/bottom buttons/Retry.
+- Low: TV banner lacked title text/vector suppression -> replaced with 320×180
+  PNG containing `cliuwu` wordmark in `drawable-nodpi`.
+- Low: wide breakpoint excluded 600–839dp -> lowered to 600dp and tests updated.
+- Low: initial focus failure swallowed -> `withFrameNanos` + logged
+  `IllegalStateException`.
+- Low: test gaps -> extended policy tests and added play/pause idempotency test.
+
+Oracle follow-up review found 1 High, 2 Medium, 1 Low; all fixed:
+- High: D-pad/gamepad A on focused controls still bubbled to root -> root focus
+  tracked with `onFocusChanged`; `playerKeyCommand(keyCode, playerRootFocused)`
+  keeps D-pad/Enter/A local to focused child while media keys stay global;
+  regression test added (RED `/tmp/opencode/phase5-oracle2-red.log`).
+- Medium: Material3 Slider trapped D-pad focus -> preview handler moves focus
+  Up/Down and leaves Left/Right to seek adjust.
+- Medium: aggregate `build`/`assemble` bypassed release signing check -> moved
+  validation to `gradle.taskGraph.whenReady` release packaging task detection;
+  verified `./gradlew build` fails without keystore while debug-only works and
+  explicit opt-in succeeds.
+- Low: empty-selection Back lacked focus ring -> added `focusRing(CircleShape)`.
+
+## Guarantee table (Phase 5 additions)
+
+| Behavior | Guard |
+|---|---|
+| Rail on TV/wide screens, bottom bar on phones | `AppLayoutPolicyTest.phonePortraitUsesBottomBar`, `televisionAlwaysUsesNavigationRail`, `wideScreenUsesNavigationRail` |
+| D-pad/play key mapping for player transport controls | `AppLayoutPolicyTest.dpadAndMediaKeysMapToPlayerCommands`, `playerDpadKeysRequireFocusedPlayerRootButMediaKeysStayGlobal` |
+| TV manifest leanback/banner declaration | `aapt2 dump badging` + lint |
+| Release APK signed/installable | `apksigner verify` + physical device install/launch |
+
+## Coverage / gaps (Phase 5)
+
+- No Android TV hardware/emulator available: actual focus traversal, rail
+  rendering, and D-pad behavior on TV are not exercised on device; layout and
+  key mapping are unit-tested.
+- Existing device/unit gaps remain: live TorBox 1080p playback, on-device
+  autoplay with real streams, and optional account sync.
+- Release build uses `isMinifyEnabled = false`; release fails when signing
+  properties/keystore are absent unless local smoke builds explicitly pass
+  `-Pcliuwu.allowDebugReleaseSigning=true`.

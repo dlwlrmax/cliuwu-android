@@ -1,7 +1,6 @@
 package com.cliuwu.app.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +52,7 @@ import com.cliuwu.app.ui.components.ArtBackdrop
 import com.cliuwu.app.ui.components.BrandHeader
 import com.cliuwu.app.ui.components.EmptyHint
 import com.cliuwu.app.ui.components.ErrorState
+import com.cliuwu.app.ui.components.focusRing
 import com.cliuwu.app.ui.components.LoadingState
 import com.cliuwu.app.ui.components.PosterCard
 import com.cliuwu.app.ui.components.SectionHeader
@@ -247,8 +247,7 @@ private fun FeaturedBanner(
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .fillMaxWidth()
             .height(268.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .clickable(onClick = onOpen),
+            .clip(RoundedCornerShape(24.dp)),
     ) {
         ArtBackdrop(media.style, Modifier.matchParentSize(), imageUrl = media.backdropUrl)
         Box(
@@ -288,6 +287,7 @@ private fun FeaturedBanner(
             Spacer(Modifier.height(14.dp))
             Button(
                 onClick = onOpen,
+                modifier = Modifier.focusRing(RoundedCornerShape(50)),
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Tungsten,
