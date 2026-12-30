@@ -1,5 +1,6 @@
 package com.cliuwu.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -17,15 +18,17 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -37,10 +40,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,8 +51,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.cliuwu.app.data.AddonEntry
-import com.cliuwu.app.data.MockCatalog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cliuwu.app.data.repository.AddonRepository
+import com.cliuwu.app.data.repository.InstalledAddon
+import com.cliuwu.app.ui.components.EmptyHint
 import com.cliuwu.app.ui.theme.Border
 import com.cliuwu.app.ui.theme.Elevated
 import com.cliuwu.app.ui.theme.Ink
@@ -58,6 +62,9 @@ import com.cliuwu.app.ui.theme.Ivory
 import com.cliuwu.app.ui.theme.Muted
 import com.cliuwu.app.ui.theme.Surface
 import com.cliuwu.app.ui.theme.Tungsten
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 private val addonTileColors = listOf(
     Color(0xFF49341C),
@@ -73,15 +80,51 @@ private val addonLetterColors = listOf(
     Color(0xFFC8D1DC),
     Color(0xFFDDB6FA),
 )
+private val ErrorRed = Color(0xFFFF8A80)
+
+private const val CINEMETA_MANIFEST = "https://v3-cinemeta.strem.io/manifest.json"
+private const val TORRENTIO_MANIFEST = "https://torrentio.strem.fun/manifest.json"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddonsScreen() {
-    var addons by remember { mutableStateOf(MockCatalog.addons) }
+fun AddonsScreen(repository: AddonRepository) {
+    val addonsFlow = remember(repository) { repository.observeAddons() }
+    val addons by addonsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val scope = rememberCoroutineScope()
     var showAddSheet by remember { mutableStateOf(false) }
     var draftUrl by remember { mutableStateOf("") }
-    var customCount by remember { mutableIntStateOf(0) }
-    var syncEnabled by rememberSaveable { mutableStateOf(false) }
+    var installing by remember { mutableStateOf(false) }
+    var installJob by remember { mutableStateOf<Job?>(null) }
+    var installError by remember { mutableStateOf<String?>(null) }
+    var actionError by remember { mutableStateOf<String?>(null) }
+
+    val dismissAddSheet: () -> Unit = {
+        installJob?.cancel()
+        installJob = null
+        installing = false
+        installError = null
+        showAddSheet = false
+    }
+
+    val installAddon: (String) -> Unit = { rawUrl ->
+        if (installJob?.isActive != true) {
+            installError = null
+            installing = true
+            installJob = scope.launch {
+                try {
+                    repository.install(rawUrl)
+                    draftUrl = ""
+                    installing = false
+                    showAddSheet = false
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Exception) {
+                    installError = error.message ?: "Không thêm được addon"
+                    installing = false
+                }
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -102,10 +145,13 @@ fun AddonsScreen() {
                 modifier = Modifier.weight(1f),
             )
             OutlinedButton(
-                onClick = { showAddSheet = true },
+                onClick = {
+                    installError = null
+                    showAddSheet = true
+                },
                 shape = RoundedCornerShape(50),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Tungsten),
+                border = BorderStroke(1.dp, Tungsten),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Tungsten),
             ) {
                 Text("+ Thêm", style = MaterialTheme.typography.labelMedium)
@@ -117,32 +163,87 @@ fun AddonsScreen() {
             color = Muted,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
         )
+        actionError?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = ErrorRed,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
+        }
         LazyColumn(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            itemsIndexed(addons, key = { _, addon -> addon.id }) { index, addon ->
+            if (addons.isEmpty()) {
+                item {
+                    EmptyHint("Chưa có addon nào. Thêm Cinemeta hoặc URL addon của bạn.")
+                }
+            }
+            itemsIndexed(addons, key = { _, addon -> addon.baseUrl }) { index, addon ->
                 val colorIndex = index % addonTileColors.size
                 AddonRow(
                     addon = addon,
                     tileColor = addonTileColors[colorIndex],
                     letterColor = addonLetterColors[colorIndex],
-                    onToggle = {
-                        addons = addons.map {
-                            if (it.id == addon.id) it.copy(enabled = !it.enabled) else it
+                    canMoveUp = index > 0,
+                    canMoveDown = index < addons.lastIndex,
+                    onToggle = { enabled ->
+                        scope.launch {
+                            actionError = null
+                            try {
+                                repository.setEnabled(addon.baseUrl, enabled)
+                            } catch (cancellation: CancellationException) {
+                                throw cancellation
+                            } catch (error: Exception) {
+                                actionError = error.message ?: "Không cập nhật được addon"
+                            }
+                        }
+                    },
+                    onMoveUp = {
+                        scope.launch {
+                            actionError = null
+                            try {
+                                repository.move(addon.baseUrl, -1)
+                            } catch (cancellation: CancellationException) {
+                                throw cancellation
+                            } catch (error: Exception) {
+                                actionError = error.message ?: "Không sắp xếp được addon"
+                            }
+                        }
+                    },
+                    onMoveDown = {
+                        scope.launch {
+                            actionError = null
+                            try {
+                                repository.move(addon.baseUrl, 1)
+                            } catch (cancellation: CancellationException) {
+                                throw cancellation
+                            } catch (error: Exception) {
+                                actionError = error.message ?: "Không sắp xếp được addon"
+                            }
+                        }
+                    },
+                    onRemove = {
+                        scope.launch {
+                            actionError = null
+                            try {
+                                repository.remove(addon.baseUrl)
+                            } catch (cancellation: CancellationException) {
+                                throw cancellation
+                            } catch (error: Exception) {
+                                actionError = error.message ?: "Không xóa được addon"
+                            }
                         }
                     },
                 )
             }
             item {
-                SyncRow(
-                    enabled = syncEnabled,
-                    onToggle = { syncEnabled = it },
-                )
+                SyncRow()
             }
             item {
                 Text(
-                    "Kéo để sắp thứ tự ưu tiên nguồn",
+                    "Dùng mũi tên để sắp thứ tự ưu tiên nguồn",
                     style = MaterialTheme.typography.bodySmall,
                     color = Muted,
                     modifier = Modifier
@@ -155,7 +256,7 @@ fun AddonsScreen() {
 
     if (showAddSheet) {
         ModalBottomSheet(
-            onDismissRequest = { showAddSheet = false },
+            onDismissRequest = dismissAddSheet,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = Surface,
             contentColor = Ivory,
@@ -173,11 +274,35 @@ fun AddonsScreen() {
                     style = MaterialTheme.typography.bodyMedium,
                     color = Muted,
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { draftUrl = CINEMETA_MANIFEST },
+                        enabled = !installing,
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        border = BorderStroke(1.dp, Border),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Ivory),
+                    ) {
+                        Text("Cinemeta", style = MaterialTheme.typography.labelMedium)
+                    }
+                    OutlinedButton(
+                        onClick = { draftUrl = TORRENTIO_MANIFEST },
+                        enabled = !installing,
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        border = BorderStroke(1.dp, Border),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Ivory),
+                    ) {
+                        Text("Torrentio", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = draftUrl,
                     onValueChange = { draftUrl = it },
                     singleLine = true,
+                    enabled = !installing,
                     placeholder = { Text("https://…/manifest.json", color = Muted) },
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -191,24 +316,24 @@ fun AddonsScreen() {
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Text(
+                    "Với TorBox, dán URL Torrentio đã cấu hình TorBox (URL không có manifest.json cũng được).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                installError?.let { message ->
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ErrorRed,
+                    )
+                }
                 Spacer(Modifier.height(14.dp))
                 Button(
-                    onClick = {
-                        val index = customCount
-                        val url = draftUrl.trim()
-                        val name = url.substringAfterLast('/').substringBefore('?').ifBlank { "Addon ${index + 1}" }
-                        addons = addons + AddonEntry(
-                            id = "custom-$index",
-                            initial = name.firstOrNull()?.uppercase() ?: "A",
-                            name = name,
-                            description = "Addon tuỳ chỉnh",
-                            enabled = true,
-                        )
-                        customCount += 1
-                        draftUrl = ""
-                        showAddSheet = false
-                    },
-                    enabled = draftUrl.isNotBlank(),
+                    onClick = { installAddon(draftUrl.trim()) },
+                    enabled = draftUrl.isNotBlank() && !installing,
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Tungsten,
@@ -218,7 +343,10 @@ fun AddonsScreen() {
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Thêm addon", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        if (installing) "Đang kiểm tra manifest…" else "Thêm addon",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
             }
         }
@@ -227,26 +355,53 @@ fun AddonsScreen() {
 
 @Composable
 private fun AddonRow(
-    addon: AddonEntry,
+    addon: InstalledAddon,
     tileColor: Color,
     letterColor: Color,
-    onToggle: () -> Unit,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onRemove: () -> Unit,
 ) {
+    val name = addon.displayName
+    val description = addon.manifest.description.ifBlank { "v${addon.manifest.version}" }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(Surface)
             .border(1.dp, Border, RoundedCornerShape(16.dp))
-            .padding(horizontal = 10.dp, vertical = 14.dp),
+            .padding(horizontal = 8.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = Icons.Rounded.DragHandle,
-            contentDescription = "Kéo để sắp xếp",
-            tint = Color(0xFF55606E),
-            modifier = Modifier.size(22.dp),
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            IconButton(
+                onClick = onMoveUp,
+                enabled = canMoveUp,
+                modifier = Modifier.size(24.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowUp,
+                    contentDescription = "Đưa lên",
+                    tint = if (canMoveUp) Muted else Border,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            IconButton(
+                onClick = onMoveDown,
+                enabled = canMoveDown,
+                modifier = Modifier.size(24.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "Đưa xuống",
+                    tint = if (canMoveDown) Muted else Border,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
         Spacer(Modifier.width(4.dp))
         Box(
             modifier = Modifier
@@ -257,30 +412,42 @@ private fun AddonRow(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = addon.initial,
+                text = name.firstOrNull()?.uppercase() ?: "A",
                 color = letterColor,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
             )
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = addon.name,
+                text = name,
                 style = MaterialTheme.typography.titleMedium,
                 color = Ivory,
+                maxLines = 1,
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = addon.description,
+                text = description,
                 style = MaterialTheme.typography.bodySmall,
                 color = Muted,
+                maxLines = 2,
             )
         }
-        Spacer(Modifier.width(8.dp))
+        IconButton(
+            onClick = onRemove,
+            modifier = Modifier.size(34.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.DeleteOutline,
+                contentDescription = "Xóa addon",
+                tint = Muted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
         Switch(
             checked = addon.enabled,
-            onCheckedChange = { onToggle() },
+            onCheckedChange = onToggle,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color(0xFFFFF9EE),
                 checkedTrackColor = Tungsten,
@@ -294,7 +461,7 @@ private fun AddonRow(
 }
 
 @Composable
-private fun SyncRow(enabled: Boolean, onToggle: (Boolean) -> Unit) {
+private fun SyncRow() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -328,21 +495,20 @@ private fun SyncRow(enabled: Boolean, onToggle: (Boolean) -> Unit) {
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                "Mang addon, thư viện sang máy khác",
+                "Mang addon, thư viện sang máy khác · sắp có",
                 style = MaterialTheme.typography.bodySmall,
                 color = Muted,
             )
         }
         Switch(
-            checked = enabled,
-            onCheckedChange = onToggle,
+            checked = false,
+            onCheckedChange = null,
+            enabled = false,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFFFFF9EE),
-                checkedTrackColor = Tungsten,
-                checkedBorderColor = Tungsten,
-                uncheckedThumbColor = Muted,
-                uncheckedTrackColor = Elevated,
-                uncheckedBorderColor = Border,
+                disabledCheckedThumbColor = Muted,
+                disabledUncheckedThumbColor = Muted,
+                disabledUncheckedTrackColor = Elevated,
+                disabledUncheckedBorderColor = Border,
             ),
         )
     }

@@ -36,4 +36,26 @@ abstract class AddonDao {
 
     @Query("UPDATE addons SET enabled = :enabled WHERE baseUrl = :baseUrl")
     abstract suspend fun setEnabled(baseUrl: String, enabled: Boolean)
+
+    @Query("UPDATE addons SET position = :position WHERE baseUrl = :baseUrl")
+    abstract suspend fun updatePosition(baseUrl: String, position: Int)
+
+    @Transaction
+    open suspend fun reorder(ordered: List<AddonEntity>) {
+        ordered.forEachIndexed { index, row ->
+            if (row.position != index) updatePosition(row.baseUrl, index)
+        }
+    }
+
+    @Transaction
+    open suspend fun move(baseUrl: String, delta: Int) {
+        val ordered = getAll().sortedBy { it.position }.toMutableList()
+        val index = ordered.indexOfFirst { it.baseUrl == baseUrl }
+        if (index < 0) return
+        val target = (index + delta).coerceIn(0, ordered.lastIndex)
+        if (target == index) return
+        val item = ordered.removeAt(index)
+        ordered.add(target, item)
+        reorder(ordered)
+    }
 }

@@ -25,9 +25,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,27 +41,72 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cliuwu.app.data.MediaItem
-import com.cliuwu.app.data.MockCatalog
+import com.cliuwu.app.data.catalog.toMediaItem
+import com.cliuwu.app.data.repository.AddonRepository
+import com.cliuwu.app.data.repository.InstalledAddon
+import com.cliuwu.app.data.repository.CatalogRepository
+import com.cliuwu.app.data.repository.CatalogRow
 import com.cliuwu.app.ui.components.ArtBackdrop
 import com.cliuwu.app.ui.components.BrandHeader
+import com.cliuwu.app.ui.components.EmptyHint
+import com.cliuwu.app.ui.components.ErrorState
+import com.cliuwu.app.ui.components.LoadingState
 import com.cliuwu.app.ui.components.PosterCard
 import com.cliuwu.app.ui.components.SectionHeader
-import com.cliuwu.app.ui.theme.Border
 import com.cliuwu.app.ui.theme.Ink
 import com.cliuwu.app.ui.theme.Ivory
 import com.cliuwu.app.ui.theme.Muted
 import com.cliuwu.app.ui.theme.Tungsten
-import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 
 @Composable
 fun HomeScreen(
-    onOpenDetail: (String) -> Unit,
-    onPlay: (String, Int) -> Unit,
+    catalog: CatalogRepository,
+    addonRepository: AddonRepository,
+    onOpenDetail: (type: String, id: String) -> Unit,
+    onOpenAddons: () -> Unit,
     onProfileClick: () -> Unit = {},
 ) {
-    val featured = MockCatalog.continueWatching.first()
+    val addonsFlow = remember(addonRepository) { addonRepository.observeAddons() }
+    val addons by addonsFlow.collectAsStateWithLifecycle<List<InstalledAddon>?>(initialValue = null)
+    val addonList = addons.orEmpty()
+    val addonKey = addons?.joinToString("|") { "${it.baseUrl}:${it.enabled}:${it.position}:${it.manifest.version}" }
+    var rows by remember { mutableStateOf<List<CatalogRow>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var reloadKey by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(addonKey, reloadKey) {
+        val currentAddons = addons ?: return@LaunchedEffect
+        if (currentAddons.isEmpty()) {
+            rows = emptyList()
+            error = null
+            loading = false
+            return@LaunchedEffect
+        }
+        loading = true
+        error = null
+        try {
+            rows = catalog.homeRows(maxRows = 6, perRow = 14)
+            error = null
+            loading = false
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (exception: Exception) {
+            error = exception.message ?: "Không tải được catalog"
+            loading = false
+        }
+    }
+
+    val featured = remember(rows) { rows.firstOrNull()?.items?.firstOrNull()?.toMediaItem() }
+    val addonRows = remember(rows) {
+        rows.map { row ->
+            row to row.items.map { it.toMediaItem() }
+        }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -65,42 +115,94 @@ fun HomeScreen(
         contentPadding = PaddingValues(bottom = 28.dp),
     ) {
         item { BrandHeader(onProfileClick = onProfileClick) }
-        item {
-            FeaturedBanner(
-                media = featured,
-                onOpen = { onOpenDetail(featured.id) },
-                onContinue = { onPlay(featured.id, 3) },
-            )
-        }
-        item { SectionHeader("Tiếp tục xem") }
-        item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(MockCatalog.continueWatching, key = { it.id }) { media ->
-                    PosterCard(
-                        media = media,
-                        onClick = { onOpenDetail(media.id) },
-                        modifier = Modifier.width(116.dp),
-                    )
+
+        if (addonList.isEmpty() && !loading) {
+            item {
+                NoAddonsHero(onOpenAddons)
+            }
+        } else if (loading) {
+            item { LoadingState(text = "Đang tải catalog…") }
+        } else if (error != null) {
+            item {
+                ErrorState(
+                    message = error ?: "Không tải được catalog",
+                    onRetry = { reloadKey += 1 },
+                )
+            }
+        } else if (featured == null) {
+            item {
+                EmptyHint("Các addon đã bật chưa trả về catalog nào. Kiểm tra lại addon hoặc thử lại.")
+            }
+        } else {
+            item {
+                FeaturedBanner(
+                    media = featured,
+                    onOpen = { onOpenDetail(featured.type, featured.id) },
+                )
+            }
+            if (addonRows.isNotEmpty()) {
+                addonRows.forEach { (row, items) ->
+                    item(key = "header:${row.source.addon.baseUrl}:${row.source.catalog.type}:${row.source.catalog.id}") {
+                        SectionHeader(
+                            title = rowTitle(row),
+                            actionLabel = null,
+                        )
+                    }
+                    item(key = "row:${row.source.addon.baseUrl}:${row.source.catalog.type}:${row.source.catalog.id}") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(items, key = { "${it.type}:${it.id}" }) { media ->
+                                PosterCard(
+                                    media = media,
+                                    onClick = { onOpenDetail(media.type, media.id) },
+                                    modifier = Modifier.width(116.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
-        item { SectionHeader("Phim mới") }
-        item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(MockCatalog.newMovies, key = { it.id }) { media ->
-                    PosterCard(
-                        media = media,
-                        onClick = { onOpenDetail(media.id) },
-                        modifier = Modifier.width(116.dp),
-                    )
-                }
-            }
+    }
+}
+
+private fun rowTitle(row: CatalogRow): String {
+    val typeLabel = when (row.source.catalog.type) {
+        "series" -> "Series"
+        "movie" -> "Phim"
+        else -> row.source.catalog.type.replaceFirstChar { it.uppercase() }
+    }
+    return "${row.source.catalog.displayName()} · $typeLabel"
+}
+
+@Composable
+private fun NoAddonsHero(onOpenAddons: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = "Bắt đầu với một addon",
+            style = MaterialTheme.typography.titleLarge,
+            color = Ivory,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Thêm Cinemeta để có catalog phim và series, sau đó thêm nguồn stream như Torrentio đã cấu hình TorBox.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Muted,
+        )
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = onOpenAddons,
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.buttonColors(containerColor = Tungsten, contentColor = Ink),
+        ) {
+            Text("Thêm addon", style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -109,9 +211,7 @@ fun HomeScreen(
 private fun FeaturedBanner(
     media: MediaItem,
     onOpen: () -> Unit,
-    onContinue: () -> Unit,
 ) {
-    val progress = media.progress ?: 0f
     Box(
         modifier = Modifier
             .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -120,7 +220,7 @@ private fun FeaturedBanner(
             .clip(RoundedCornerShape(24.dp))
             .clickable(onClick = onOpen),
     ) {
-        ArtBackdrop(media.style, Modifier.matchParentSize())
+        ArtBackdrop(media.style, Modifier.matchParentSize(), imageUrl = media.backdropUrl)
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -146,61 +246,32 @@ private fun FeaturedBanner(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = media.progressLabel ?: media.meta,
+                text = listOf(media.meta, media.synopsis)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+                    .take(110),
                 style = MaterialTheme.typography.bodySmall,
                 color = Ivory.copy(alpha = 0.72f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color.White.copy(alpha = 0.2f)),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progress)
-                            .height(3.dp)
-                            .background(Tungsten),
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "${(progress * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Ivory.copy(alpha = 0.8f),
-                )
-            }
             Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = onContinue,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Tungsten,
-                        contentColor = Ink,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text("Tiếp tục", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(
-                    onClick = onOpen,
-                    shape = RoundedCornerShape(50),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Border),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Ivory),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    Text("Chi tiết", style = MaterialTheme.typography.labelLarge)
-                }
+            Button(
+                onClick = onOpen,
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Tungsten,
+                    contentColor = Ink,
+                ),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text("Xem chi tiết", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
             }
         }
     }

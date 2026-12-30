@@ -25,10 +25,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
@@ -50,13 +49,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -64,12 +67,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cliuwu.app.data.ArtStyle
 import com.cliuwu.app.data.Episode
 import com.cliuwu.app.data.MediaItem
-import com.cliuwu.app.data.MockCatalog
-import com.cliuwu.app.data.StreamSource
+import com.cliuwu.app.data.catalog.StreamOption
+import com.cliuwu.app.data.catalog.defaultVideoId
+import com.cliuwu.app.data.catalog.toMediaItem
+import com.cliuwu.app.data.local.AppPreferences
+import com.cliuwu.app.data.repository.CatalogRepository
+import com.cliuwu.app.data.repository.MediaDetail
+import com.cliuwu.app.data.repository.PlaybackSelection
+import com.cliuwu.app.data.repository.StreamsResult
+import com.cliuwu.app.data.repository.SubtitleOption
 import com.cliuwu.app.ui.components.ArtBackdrop
+import com.cliuwu.app.ui.components.EmptyHint
+import com.cliuwu.app.ui.components.ErrorState
+import com.cliuwu.app.ui.components.LoadingState
 import com.cliuwu.app.ui.components.Tag
 import com.cliuwu.app.ui.theme.Border
 import com.cliuwu.app.ui.theme.Cached
@@ -79,22 +93,151 @@ import com.cliuwu.app.ui.theme.Ivory
 import com.cliuwu.app.ui.theme.Muted
 import com.cliuwu.app.ui.theme.Surface
 import com.cliuwu.app.ui.theme.Tungsten
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+private data class PickerTarget(
+    val videoId: String,
+    val label: String,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetailScreen(
+    type: String,
     mediaId: String,
+    catalog: CatalogRepository,
+    preferences: AppPreferences,
     onBack: () -> Unit,
-    onPlay: (String, Int) -> Unit,
+    onPlay: (PlaybackSelection) -> Unit,
 ) {
-    val media = MockCatalog.byId(mediaId) ?: MockCatalog.all.first()
+    var detail by remember { mutableStateOf<MediaDetail?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var reloadKey by remember { mutableIntStateOf(0) }
     var favorite by rememberSaveable { mutableStateOf(false) }
-    var selectedEpisode by remember { mutableStateOf<Episode?>(null) }
-    var showSources by remember { mutableStateOf(false) }
-    val currentEpisode = media.episodes.firstOrNull { it.progress != null }
-        ?: media.episodes.firstOrNull()
-    val playEpisode = currentEpisode?.number ?: 1
+    var pickerTarget by remember { mutableStateOf<PickerTarget?>(null) }
 
+    LaunchedEffect(type, mediaId, reloadKey) {
+        loading = true
+        error = null
+        try {
+            detail = catalog.fetchMeta(type, mediaId)
+            error = null
+            loading = false
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (exception: Exception) {
+            error = exception.message ?: "Không tải được thông tin phim"
+            loading = false
+        }
+    }
+
+    val loaded = detail
+    if (loaded == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Ink),
+        ) {
+            RoundIconButton(
+                onClick = onBack,
+                contentDescription = "Quay lại",
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(12.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = Ivory)
+            }
+            when {
+                loading -> LoadingState(
+                    text = "Đang tải thông tin…",
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                else -> ErrorState(
+                    message = error ?: "Không tải được thông tin phim",
+                    onRetry = { reloadKey += 1 },
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+        }
+        return
+    }
+
+    val media = remember(loaded) { loaded.meta.toMediaItem() }
+    val episodes = media.episodes
+    val defaultVideoId = remember(loaded) { loaded.meta.defaultVideoId() }
+    val defaultEpisode = episodes.firstOrNull { it.videoId == defaultVideoId } ?: episodes.firstOrNull()
+    val defaultTarget = remember(media, defaultEpisode, defaultVideoId) {
+        if (defaultEpisode != null) {
+            PickerTarget(defaultEpisode.videoId, episodeLabel(defaultEpisode))
+        } else {
+            PickerTarget(
+                videoId = defaultVideoId,
+                label = if (media.type == "series") "Series" else "Phim lẻ",
+            )
+        }
+    }
+
+    DetailContent(
+        media = media,
+        favorite = favorite,
+        defaultVideoId = defaultVideoId,
+        onBack = onBack,
+        onToggleFavorite = { favorite = !favorite },
+        onPlayDefault = { pickerTarget = defaultTarget },
+        onEpisodeClick = { episode -> pickerTarget = PickerTarget(episode.videoId, episodeLabel(episode)) },
+    )
+
+    val target = pickerTarget
+    if (target != null) {
+        StreamPickerSheet(
+            media = media,
+            target = target,
+            catalog = catalog,
+            preferences = preferences,
+            onDismiss = { pickerTarget = null },
+            onSelect = { option ->
+                pickerTarget = null
+                onPlay(
+                    PlaybackSelection(
+                        mediaId = media.id,
+                        mediaType = media.type,
+                        mediaTitle = media.title,
+                        episodeLabel = target.label,
+                        artStyle = media.style,
+                        backdropUrl = media.backdropUrl,
+                        videoId = target.videoId,
+                        stream = option,
+                        subtitles = option.stream.subtitles.map { subtitle ->
+                            SubtitleOption(option.addonName, subtitle)
+                        },
+                    ),
+                )
+            },
+        )
+    }
+}
+
+private fun episodeLabel(episode: Episode): String {
+    val season = episode.season
+    return if (season != null) "S${season} E${episode.number}" else "E${episode.number}"
+}
+
+@Composable
+private fun DetailContent(
+    media: MediaItem,
+    favorite: Boolean,
+    defaultVideoId: String,
+    onBack: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onPlayDefault: () -> Unit,
+    onEpisodeClick: (Episode) -> Unit,
+) {
+    val episodes = media.episodes
+    val seasonGroups = remember(episodes) { episodes.groupBy { it.season } }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -106,8 +249,8 @@ fun DetailScreen(
                 media = media,
                 favorite = favorite,
                 onBack = onBack,
-                onToggleFavorite = { favorite = !favorite },
-                onPlay = { onPlay(media.id, playEpisode) },
+                onToggleFavorite = onToggleFavorite,
+                onPlay = onPlayDefault,
             )
         }
         item {
@@ -122,50 +265,47 @@ fun DetailScreen(
                         color = Muted,
                         modifier = Modifier.weight(1f),
                     )
-                    Icon(
-                        imageVector = Icons.Rounded.Star,
-                        contentDescription = null,
-                        tint = Tungsten,
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Spacer(Modifier.width(3.dp))
+                    if (media.rating > 0.0) {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = null,
+                            tint = Tungsten,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = String.format(Locale.US, "%.1f", media.rating),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Tungsten,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                if (media.synopsis.isNotBlank()) {
+                    Spacer(Modifier.height(12.dp))
                     Text(
-                        text = media.rating.toString(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Tungsten,
-                        fontWeight = FontWeight.SemiBold,
+                        text = media.synopsis,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Ivory.copy(alpha = 0.84f),
                     )
                 }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = media.synopsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Ivory.copy(alpha = 0.84f),
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Mùa 1",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = Ivory,
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = null,
-                        tint = Muted,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = "${media.episodes.size} tập",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Muted,
-                    )
+                if (episodes.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                } else {
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedButton(
+                        onClick = onPlayDefault,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, Tungsten),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Tungsten),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Chọn nguồn phát", style = MaterialTheme.typography.labelLarge)
+                    }
+                    Spacer(Modifier.height(10.dp))
                 }
-                Spacer(Modifier.height(8.dp))
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -174,45 +314,36 @@ fun DetailScreen(
                 )
             }
         }
-        items(media.episodes, key = { it.number }) { episode ->
-            EpisodeRow(
-                episode = episode,
-                style = media.style,
-                selected = episode.progress != null,
-                onClick = {
-                    selectedEpisode = episode
-                    showSources = true
-                },
-            )
-        }
-        item {
-            TextButton(
-                onClick = {
-                    selectedEpisode = currentEpisode ?: media.episodes.firstOrNull()
-                    showSources = true
-                },
-                modifier = Modifier.padding(horizontal = 12.dp),
-            ) {
-                Text(
-                    text = "Xem tất cả ${media.episodes.size} tập",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Tungsten,
+        seasonGroups.forEach { (season, seasonEpisodes) ->
+            item(key = "season-header:${season ?: "none"}") {
+                SeasonHeader(season = season, count = seasonEpisodes.size)
+            }
+            items(
+                items = seasonEpisodes,
+                key = { episode -> "${season ?: ""}:${episode.videoId.ifBlank { episode.number.toString() }}" },
+            ) { episode ->
+                EpisodeRow(
+                    episode = episode,
+                    style = media.style,
+                    selected = episode.videoId == defaultVideoId,
+                    onClick = { onEpisodeClick(episode) },
                 )
             }
         }
-    }
-
-    if (showSources && selectedEpisode != null) {
-        val episode = selectedEpisode ?: return
-        StreamPickerSheet(
-            mediaId = media.id,
-            episode = episode,
-            onDismiss = { showSources = false },
-            onSelect = {
-                showSources = false
-                onPlay(media.id, episode.number)
-            },
-        )
+        if (episodes.size > 1) {
+            item {
+                TextButton(
+                    onClick = onPlayDefault,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                ) {
+                    Text(
+                        text = "Xem tất cả ${episodes.size} tập",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Tungsten,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -229,7 +360,7 @@ private fun DetailHeader(
             .fillMaxWidth()
             .height(360.dp),
     ) {
-        ArtBackdrop(media.style, Modifier.matchParentSize())
+        ArtBackdrop(media.style, Modifier.matchParentSize(), imageUrl = media.backdropUrl)
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -251,7 +382,7 @@ private fun DetailHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RoundIconButton(onClick = onBack, contentDescription = "Quay lại") {
-                Icon(Icons.Rounded.ArrowBack, contentDescription = null, tint = Ivory)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = Ivory)
             }
             Spacer(Modifier.weight(1f))
             RoundIconButton(onClick = onToggleFavorite, contentDescription = "Yêu thích") {
@@ -321,10 +452,11 @@ private fun DetailHeader(
 private fun RoundIconButton(
     onClick: () -> Unit,
     contentDescription: String,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(44.dp)
             .clip(CircleShape)
             .background(Ink.copy(alpha = 0.5f))
@@ -332,6 +464,28 @@ private fun RoundIconButton(
         contentAlignment = Alignment.Center,
     ) {
         content()
+    }
+}
+
+@Composable
+private fun SeasonHeader(season: Int?, count: Int) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = if (season != null) "Mùa $season" else "Danh sách tập",
+            style = MaterialTheme.typography.titleSmall,
+            color = Ivory,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = "$count tập",
+            style = MaterialTheme.typography.bodySmall,
+            color = Muted,
+        )
     }
 }
 
@@ -362,7 +516,7 @@ private fun EpisodeRow(
                 .size(width = 122.dp, height = 72.dp)
                 .clip(RoundedCornerShape(10.dp)),
         ) {
-            ArtBackdrop(style, Modifier.matchParentSize())
+            ArtBackdrop(style, Modifier.matchParentSize(), imageUrl = episode.thumbnailUrl)
             if (episode.progress != null) {
                 Box(
                     modifier = Modifier
@@ -383,7 +537,7 @@ private fun EpisodeRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = "E${episode.number}",
+                text = if (episode.season != null) "S${episode.season} E${episode.number}" else "E${episode.number}",
                 style = MaterialTheme.typography.labelSmall,
                 color = Muted,
             )
@@ -391,15 +545,17 @@ private fun EpisodeRow(
                 text = episode.title,
                 style = MaterialTheme.typography.titleSmall,
                 color = Ivory,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = episode.duration,
-                style = MaterialTheme.typography.bodySmall,
-                color = Muted,
-            )
+            if (episode.duration.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = episode.duration,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+            }
         }
         Spacer(Modifier.width(8.dp))
         Icon(
@@ -414,20 +570,42 @@ private fun EpisodeRow(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StreamPickerSheet(
-    mediaId: String,
-    episode: Episode,
+    media: MediaItem,
+    target: PickerTarget,
+    catalog: CatalogRepository,
+    preferences: AppPreferences,
     onDismiss: () -> Unit,
-    onSelect: (StreamSource) -> Unit,
+    onSelect: (StreamOption) -> Unit,
 ) {
-    var filter by rememberSaveable { mutableStateOf("Tất cả") }
-    var autoNext by rememberSaveable { mutableStateOf(true) }
-    val allSources = remember(mediaId) { MockCatalog.sources(mediaId) }
-    val sources = when (filter) {
-        "Cached" -> allSources.filter { it.cached }
-        "1080p" -> allSources.filter { it.title.contains("1080p") }
-        else -> allSources
+    var result by remember { mutableStateOf<StreamsResult?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var reloadKey by remember { mutableIntStateOf(0) }
+    var filter by remember { mutableStateOf("Tất cả") }
+    val autoNext by preferences.autoPlayNext.collectAsStateWithLifecycle(initialValue = true)
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(target.videoId, reloadKey) {
+        loading = true
+        error = null
+        try {
+            result = catalog.fetchStreams(media.type, target.videoId)
+            error = null
+            loading = false
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (exception: Exception) {
+            error = exception.message ?: "Không tải được nguồn phát"
+            loading = false
+        }
     }
-    val filters = listOf("Tất cả", "Cached", "1080p", "Vietsub", "HEVC")
+
+    val streams = result?.streams.orEmpty()
+    val filters = remember(streams) { buildFilters(streams) }
+    LaunchedEffect(filters) {
+        if (filter !in filters) filter = "Tất cả"
+    }
+    val filtered = remember(streams, filter) { filterStreams(streams, filter) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -447,76 +625,119 @@ private fun StreamPickerSheet(
                     Text("Chọn nguồn", style = MaterialTheme.typography.titleLarge, color = Ivory)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        "S2 E${episode.number} · ${episode.title}",
+                        "${target.label} · ${media.title}",
                         style = MaterialTheme.typography.bodySmall,
                         color = Muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Rounded.Close, contentDescription = "Đóng", tint = Muted)
                 }
             }
-            LazyRow(
-                contentPadding = PaddingValues(vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(filters, key = { it }) { item ->
-                    val selected = item == filter
-                    FilterChip(
-                        selected = selected,
-                        onClick = { filter = item },
-                        label = { Text(item, style = MaterialTheme.typography.labelMedium) },
-                        shape = RoundedCornerShape(50),
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = Elevated,
-                            labelColor = Muted,
-                            selectedContainerColor = Tungsten,
-                            selectedLabelColor = Ink,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selected,
-                            borderColor = Border,
-                            selectedBorderColor = Tungsten,
-                        ),
-                    )
-                }
-            }
-            sources.groupBy { it.provider }.forEach { (provider, group) ->
-                Row(
-                    modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(Elevated),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = provider.first().uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Ivory,
-                        )
+
+            when {
+                loading -> LoadingState(text = "Đang tìm nguồn phát…")
+                error != null -> ErrorState(
+                    message = error ?: "Không tải được nguồn phát",
+                    onRetry = { reloadKey += 1 },
+                )
+                result != null -> {
+                    if (filters.size > 1) {
+                        LazyRow(
+                            contentPadding = PaddingValues(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(filters, key = { it }) { item ->
+                                val selected = item == filter
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { filter = item },
+                                    label = { Text(item, style = MaterialTheme.typography.labelMedium) },
+                                    shape = RoundedCornerShape(50),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = Elevated,
+                                        labelColor = Muted,
+                                        selectedContainerColor = Tungsten,
+                                        selectedLabelColor = Ink,
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = selected,
+                                        borderColor = Border,
+                                        selectedBorderColor = Tungsten,
+                                    ),
+                                )
+                            }
+                        }
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = provider,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = Ivory,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = "${group.size} nguồn",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Muted,
-                    )
-                }
-                group.forEach { source ->
-                    SourceRow(source = source, onClick = { onSelect(source) })
+                    if (filtered.isEmpty()) {
+                        EmptyHint(
+                            if (streams.isEmpty()) {
+                                "Không tìm thấy nguồn phát. Kiểm tra addon stream hoặc cấu hình TorBox."
+                            } else {
+                                "Không có nguồn phù hợp bộ lọc “$filter”."
+                            },
+                        )
+                    } else {
+                        filtered.groupBy { it.addonName }.forEach { (provider, group) ->
+                            Row(
+                                modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(Elevated),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = provider.firstOrNull()?.uppercase() ?: "A",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Ivory,
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = provider,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = Ivory,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "${group.size} nguồn",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Muted,
+                                )
+                            }
+                            group.forEach { option ->
+                                SourceRow(option = option, onClick = { onSelect(option) })
+                            }
+                        }
+                    }
+                    val sourceErrors = result?.errors.orEmpty()
+                    if (sourceErrors.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "Một số addon báo lỗi:",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Muted,
+                        )
+                        sourceErrors.take(3).forEach { message ->
+                            Text(
+                                text = "· $message",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Muted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
+
             Spacer(Modifier.height(10.dp))
             Box(
                 Modifier
@@ -540,7 +761,9 @@ private fun StreamPickerSheet(
                 }
                 Switch(
                     checked = autoNext,
-                    onCheckedChange = { autoNext = it },
+                    onCheckedChange = { enabled ->
+                        scope.launch { preferences.setAutoPlayNext(enabled) }
+                    },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color(0xFFFFF9EE),
                         checkedTrackColor = Tungsten,
@@ -555,39 +778,57 @@ private fun StreamPickerSheet(
     }
 }
 
+private fun buildFilters(streams: List<StreamOption>): List<String> = buildList {
+    add("Tất cả")
+    if (streams.any { it.isCached }) add("Cached")
+    listOf("1080p", "HEVC", "Vietsub", "4K").forEach { token ->
+        if (streams.any { it.searchText.contains(token, ignoreCase = true) }) add(token)
+    }
+}
+
+private fun filterStreams(streams: List<StreamOption>, filter: String): List<StreamOption> =
+    when (filter) {
+        "Tất cả" -> streams
+        "Cached" -> streams.filter { it.isCached }
+        else -> streams.filter { it.searchText.contains(filter, ignoreCase = true) }
+    }
+
 @Composable
-private fun SourceRow(source: StreamSource, onClick: () -> Unit) {
+private fun SourceRow(option: StreamOption, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
+            .alpha(if (option.isPlayable) 1f else 0.62f)
             .clip(RoundedCornerShape(14.dp))
             .background(Elevated)
             .border(1.dp, Border, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .clickable(enabled = option.isPlayable, onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = source.title,
+                    text = option.displayTitle,
                     style = MaterialTheme.typography.titleSmall,
                     color = Ivory,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (source.cached) {
+                if (option.isCached) {
                     Spacer(Modifier.width(8.dp))
                     Tag(text = "Cached", color = Cached)
                 }
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = source.detail,
+                text = option.displayDetail,
                 style = MaterialTheme.typography.labelSmall,
                 color = Muted,
                 fontSize = 10.5.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         Spacer(Modifier.width(10.dp))
@@ -595,13 +836,13 @@ private fun SourceRow(source: StreamSource, onClick: () -> Unit) {
             modifier = Modifier
                 .size(28.dp)
                 .clip(CircleShape)
-                .background(Tungsten),
+                .background(if (option.isPlayable) Tungsten else Elevated),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.PlayArrow,
-                contentDescription = null,
-                tint = Ink,
+                contentDescription = if (option.isPlayable) "Phát" else "Cần debrid",
+                tint = if (option.isPlayable) Ink else Muted,
                 modifier = Modifier.size(18.dp),
             )
         }

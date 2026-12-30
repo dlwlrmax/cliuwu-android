@@ -131,6 +131,7 @@ fun PosterCard(
             Artwork(
                 style = media.style,
                 modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
+                imageUrl = media.posterUrl,
             )
             if (media.progress != null) {
                 Box(

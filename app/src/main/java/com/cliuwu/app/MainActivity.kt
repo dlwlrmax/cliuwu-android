@@ -15,9 +15,10 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
+        val container = (application as CliuwuApplication).container
         setContent {
             CliuwuTheme {
-                CliuwuApp()
+                CliuwuApp(container)
             }
         }
     }

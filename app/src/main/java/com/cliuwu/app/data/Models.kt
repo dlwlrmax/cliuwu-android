@@ -16,6 +16,9 @@ data class Episode(
     val title: String,
     val duration: String,
     val progress: Float? = null,
+    val season: Int? = null,
+    val videoId: String = "",
+    val thumbnailUrl: String? = null,
 )
 
 data class MediaItem(
@@ -30,6 +33,9 @@ data class MediaItem(
     val progressLabel: String? = null,
     val episodes: List<Episode> = emptyList(),
     val genres: List<String> = emptyList(),
+    val type: String = "movie",
+    val posterUrl: String? = null,
+    val backdropUrl: String? = null,
 )
 
 data class StreamSource(

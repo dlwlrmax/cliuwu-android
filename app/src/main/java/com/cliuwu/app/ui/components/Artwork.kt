@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -16,10 +15,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import com.cliuwu.app.data.ArtStyle
 import com.cliuwu.app.ui.theme.Ink
 
@@ -35,7 +36,11 @@ fun artColors(style: ArtStyle): List<Color> = when (style) {
 }
 
 @Composable
-fun ArtBackdrop(style: ArtStyle, modifier: Modifier = Modifier) {
+fun ArtBackdrop(
+    style: ArtStyle,
+    modifier: Modifier = Modifier,
+    imageUrl: String? = null,
+) {
     val colors = artColors(style)
     Box(modifier.background(Brush.linearGradient(colors))) {
         Canvas(Modifier.fillMaxSize()) {
@@ -67,6 +72,14 @@ fun ArtBackdrop(style: ArtStyle, modifier: Modifier = Modifier) {
                 size = Size(w, h * 0.54f),
             )
         }
+        if (!imageUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = imageUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
     }
 }
 
@@ -75,9 +88,10 @@ fun Artwork(
     style: ArtStyle,
     modifier: Modifier = Modifier,
     title: String? = null,
+    imageUrl: String? = null,
 ) {
     Box(modifier.clip(RoundedCornerShape(12.dp))) {
-        ArtBackdrop(style, Modifier.matchParentSize())
+        ArtBackdrop(style, Modifier.matchParentSize(), imageUrl)
         if (title != null) {
             Text(
                 text = title,

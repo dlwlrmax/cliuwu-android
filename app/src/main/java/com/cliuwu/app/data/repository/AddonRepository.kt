@@ -78,6 +78,10 @@ class AddonRepository(
         dao.deleteByUrl(AddonUrl.normalize(baseUrl))
     }
 
+    suspend fun move(baseUrl: String, delta: Int) {
+        dao.move(AddonUrl.normalize(baseUrl), delta)
+    }
+
     private fun InstalledAddon.toEntity(): AddonEntity = AddonEntity(
         baseUrl = baseUrl,
         manifestId = manifest.id,

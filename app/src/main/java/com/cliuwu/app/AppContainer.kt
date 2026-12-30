@@ -6,6 +6,7 @@ import com.cliuwu.app.data.addon.AddonClient
 import com.cliuwu.app.data.local.AppPreferences
 import com.cliuwu.app.data.local.CliuwuDatabase
 import com.cliuwu.app.data.repository.AddonRepository
+import com.cliuwu.app.data.repository.CatalogRepository
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 
@@ -25,5 +26,6 @@ class AppContainer(context: Context) {
 
     val addonClient = AddonClient(httpClient)
     val addonRepository = AddonRepository(addonClient, database.addonDao())
+    val catalogRepository = CatalogRepository(addonClient) { addonRepository.getAll() }
     val preferences = AppPreferences(appContext)
 }

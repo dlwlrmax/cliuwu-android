@@ -12,26 +12,29 @@ Personal project. Android TV support is deferred to Phase 5.
 - AGP 8.13.2, compileSdk/targetSdk 36, minSdk 26
 - Gradle 8.14.3 wrapper
 - Navigation Compose
-- OkHttp, kotlinx.serialization, Room, DataStore
+- OkHttp, kotlinx.serialization, Room, DataStore, Coil 3 (images)
 - Be Vietnam Pro + JetBrains Mono bundled fonts
 - Dark design tokens: Ink, Surface, Elevated, Ivory, Muted, Tungsten, Cached
 - Tests: JUnit + MockWebServer
 
-## Current state (Phase 1 done)
+## Current state (Phase 2 done — data + addon UI wiring)
 
-- Compose scaffold: Home, Discover, Library, Addons, Detail, Stream picker,
-  placeholder player (UI still uses mock catalog data)
-- Stremio addon data layer:
-  - manifest/catalog/meta/stream/subtitle models + tolerant JSON parsing
-  - addon URL normalization (`manifest.json` stripping, local HTTP only for
-    localhost/127.0.0.1/10.0.2.2, no query/fragment)
-  - `AddonClient` for manifest/catalog/meta/streams/subtitles with error mapping
-    and redacted URLs in errors
-  - Room `addons` table, DataStore preferences, `AddonRepository`
-    install/refresh/toggle/remove with corrupt-manifest fallback
-  - TorBox stream fields kept: URL, video size, filename, bingeGroup,
-    `behaviorHints.proxyHeaders.request/response`, legacy `headers`
-- No libmpv playback, no real addon UI wiring, no torrent engine yet
+- Addon manager: install by URL (Cinemeta/Torrentio presets), enable/disable,
+  reorder, remove; errors show redacted URLs
+- Real catalog data: Home rails, Discover type/search/genre/browse, Detail meta
+  + episodes grouped by season, stream picker aggregated across enabled addons
+- Stream sheet groups by addon, filters by resolution/codec/Vietsub, marks
+  cached/playable sources, keeps per-stream embedded subtitles; selecting a
+  stream loads external subtitle addons using `videoHash`/`videoSize`
+- Addon data layer: manifest/catalog/meta/stream/subtitle models, tolerant JSON,
+  URL normalization, `AddonClient`, Room `addons` table, DataStore preferences
+- `CatalogRepository` with cancellable addon fetches, per-addon error isolation,
+  dedupe, meta fallback, all-sources-failure surfacing, per-stream subtitles
+- Playback selection survives configuration changes via `PlaybackViewModel`
+- Player screen is a placeholder showing selected source/subtitles; Library
+  shows Phase 4 empty states
+- Backup/device-transfer exclude the addon database (debrid URLs carry tokens)
+- No libmpv playback, no torrent engine, no history/favorites persistence yet
 
 See [docs/PLAN.md](docs/PLAN.md) for goal, phases, and decisions, and
 [docs/TDD_EVIDENCE.md](docs/TDD_EVIDENCE.md) for test evidence.
@@ -54,9 +57,7 @@ No adb device is currently attached; install/run on device is still untested.
 
 ## Next steps
 
-1. Phase 2: wire addon manager + real catalogs/search/detail/stream selection to
-   the repository (Cinemeta + Torrentio/TorBox addons)
-2. Phase 3: real playback with `io.github.abdallahmehiz:mpv-android-lib`:
+1. Phase 3: real playback with `io.github.abdallahmehiz:mpv-android-lib`:
    Surface lifecycle, `http-header-fields`, `sub-add`, resume position
-3. Phase 4: history/favorites/progress persistence, autoplay next episode
-4. Phase 5: polish, Android TV D-pad focus, release signing
+2. Phase 4: history/favorites/progress persistence, autoplay next episode
+3. Phase 5: polish, Android TV D-pad focus, release signing

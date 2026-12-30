@@ -1,5 +1,6 @@
 package com.cliuwu.app
 
+import android.net.Uri
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -27,12 +28,14 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.navArgument
 import com.cliuwu.app.ui.screens.AddonsScreen
 import com.cliuwu.app.ui.screens.DetailScreen
 import com.cliuwu.app.ui.screens.DiscoverScreen
 import com.cliuwu.app.ui.screens.HomeScreen
 import com.cliuwu.app.ui.screens.LibraryScreen
+import com.cliuwu.app.ui.PlaybackViewModel
 import com.cliuwu.app.ui.screens.PlayerScreen
 import com.cliuwu.app.ui.theme.Ink
 import com.cliuwu.app.ui.theme.Muted
@@ -53,11 +56,25 @@ private val topLevelDestinations = listOf(
 )
 
 @Composable
-fun CliuwuApp() {
+fun CliuwuApp(container: AppContainer) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = topLevelDestinations.any { it.route == currentRoute }
+    val playbackViewModel: PlaybackViewModel = viewModel()
+
+    val navigateTopLevel: (String) -> Unit = { route ->
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+    val openDetail: (type: String, id: String) -> Unit = { type, id ->
+        navController.navigate("detail/${Uri.encode(type)}/${Uri.encode(id)}")
+    }
 
     Scaffold(
         containerColor = Ink,
@@ -80,53 +97,51 @@ fun CliuwuApp() {
         ) {
             composable("home") {
                 HomeScreen(
-                    onOpenDetail = { mediaId -> navController.navigate("detail/$mediaId") },
-                    onPlay = { mediaId, episode ->
-                        navController.navigate("player/$mediaId/$episode")
-                    },
+                    catalog = container.catalogRepository,
+                    addonRepository = container.addonRepository,
+                    onOpenDetail = openDetail,
+                    onOpenAddons = { navigateTopLevel("addons") },
                 )
             }
             composable("discover") {
                 DiscoverScreen(
-                    onOpenDetail = { mediaId -> navController.navigate("detail/$mediaId") },
+                    catalog = container.catalogRepository,
+                    addonRepository = container.addonRepository,
+                    onOpenDetail = openDetail,
+                    onOpenAddons = { navigateTopLevel("addons") },
                 )
             }
             composable("library") {
-                LibraryScreen(
-                    onOpenDetail = { mediaId -> navController.navigate("detail/$mediaId") },
-                    onPlay = { mediaId, episode ->
-                        navController.navigate("player/$mediaId/$episode")
-                    },
-                )
+                LibraryScreen()
             }
             composable("addons") {
-                AddonsScreen()
+                AddonsScreen(repository = container.addonRepository)
             }
             composable(
-                route = "detail/{mediaId}",
-                arguments = listOf(navArgument("mediaId") { type = NavType.StringType }),
+                route = "detail/{type}/{mediaId}",
+                arguments = listOf(
+                    navArgument("type") { type = NavType.StringType },
+                    navArgument("mediaId") { type = NavType.StringType },
+                ),
             ) { entry ->
+                val type = entry.arguments?.getString("type").orEmpty()
                 val mediaId = entry.arguments?.getString("mediaId").orEmpty()
                 DetailScreen(
+                    type = type,
                     mediaId = mediaId,
+                    catalog = container.catalogRepository,
+                    preferences = container.preferences,
                     onBack = { navController.popBackStack() },
-                    onPlay = { id, episode ->
-                        navController.navigate("player/$id/$episode")
+                    onPlay = { selection ->
+                        playbackViewModel.selection = selection
+                        navController.navigate("player")
                     },
                 )
             }
-            composable(
-                route = "player/{mediaId}/{episode}",
-                arguments = listOf(
-                    navArgument("mediaId") { type = NavType.StringType },
-                    navArgument("episode") { type = NavType.IntType },
-                ),
-            ) { entry ->
-                val mediaId = entry.arguments?.getString("mediaId").orEmpty()
-                val episode = entry.arguments?.getInt("episode") ?: 1
+            composable("player") {
                 PlayerScreen(
-                    mediaId = mediaId,
-                    episodeNumber = episode,
+                    selection = playbackViewModel.selection,
+                    catalog = container.catalogRepository,
                     onBack = { navController.popBackStack() },
                 )
             }

@@ -64,6 +64,10 @@ data class CatalogDef(
     val extra: List<ExtraProp> = emptyList(),
 ) {
     fun displayName(): String = name.ifBlank { id }
+
+    /** True when every required extra of this catalog is covered by [provided]. */
+    fun acceptsExtras(provided: Set<String>): Boolean =
+        extra.none { it.isRequired && it.name !in provided }
 }
 
 @Serializable(with = ManifestResourceSerializer::class)

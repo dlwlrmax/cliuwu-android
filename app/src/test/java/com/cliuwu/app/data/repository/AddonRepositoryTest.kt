@@ -166,6 +166,28 @@ class AddonRepositoryTest {
         assertEquals("Addon One", observed.single().displayName)
         assertEquals("one", observed.single().manifest.id)
     }
+
+    @Test
+    fun moveReordersAddonsAndIgnoresOutOfBounds() = runBlocking {
+        server.enqueue(ok(manifestJson("one", "Addon One", "1.0.0")))
+        server.enqueue(ok(manifestJson("two", "Addon Two", "1.0.0")))
+        server.enqueue(ok(manifestJson("three", "Addon Three", "1.0.0")))
+        val one = repository.install(server.url("/one/manifest.json").toString())
+        repository.install(server.url("/two/manifest.json").toString())
+        val three = repository.install(server.url("/three/manifest.json").toString())
+
+        repository.move(three.baseUrl, -1)
+        assertEquals(listOf("one", "three", "two"), repository.getAll().map { it.manifest.id })
+        assertEquals(listOf(0, 1, 2), repository.getAll().map { it.position })
+
+        repository.move(one.baseUrl, -1)
+        assertEquals(listOf("one", "three", "two"), repository.getAll().map { it.manifest.id })
+        repository.move(one.baseUrl, 1)
+        assertEquals(listOf("three", "one", "two"), repository.getAll().map { it.manifest.id })
+        assertEquals(listOf(0, 1, 2), repository.getAll().map { it.position })
+        repository.move(one.baseUrl, -1)
+        assertEquals(listOf("one", "three", "two"), repository.getAll().map { it.manifest.id })
+    }
 }
 
 private class FakeAddonDao : AddonDao() {
@@ -191,6 +213,12 @@ private class FakeAddonDao : AddonDao() {
     override suspend fun setEnabled(baseUrl: String, enabled: Boolean) {
         rows.value = rows.value.map { row ->
             if (row.baseUrl == baseUrl) row.copy(enabled = enabled) else row
+        }
+    }
+
+    override suspend fun updatePosition(baseUrl: String, position: Int) {
+        rows.value = rows.value.map { row ->
+            if (row.baseUrl == baseUrl) row.copy(position = position) else row
         }
     }
 }

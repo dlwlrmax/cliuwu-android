@@ -1,6 +1,11 @@
 package com.cliuwu.app.data.addon
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -8,6 +13,7 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -46,6 +52,7 @@ class AddonClientTest {
         val request = server.takeRequest()
         assertEquals("GET", request.method)
         assertEquals("/addon/manifest.json", request.path)
+        assertEquals("application/json", request.getHeader("Accept"))
     }
 
     @Test
@@ -197,5 +204,29 @@ class AddonClientTest {
             runBlocking { client.fetchManifest("ftp://example.com/manifest.json") }
         }
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun cancellingCallCancelsInFlightRequestPromptly() = runBlocking {
+        val localServer = MockWebServer()
+        localServer.start()
+        val httpClient = OkHttpClient.Builder()
+            .callTimeout(5, TimeUnit.SECONDS)
+            .build()
+        val localClient = AddonClient(httpClient)
+        try {
+            localServer.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            val addonUrl = localServer.url("/addon/manifest.json").toString()
+
+            val job = launch(Dispatchers.Default) {
+                localClient.fetchManifest(addonUrl)
+            }
+            assertNotNull(localServer.takeRequest(2, TimeUnit.SECONDS))
+            withTimeout(1500) { job.cancelAndJoin() }
+
+            assertTrue(job.isCancelled)
+        } finally {
+            localServer.shutdown()
+        }
     }
 }

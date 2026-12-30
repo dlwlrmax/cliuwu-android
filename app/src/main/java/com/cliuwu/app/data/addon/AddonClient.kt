@@ -1,8 +1,9 @@
 package com.cliuwu.app.data.addon
 
 import java.io.IOException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -10,8 +11,11 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 
 class AddonClient(
     private val httpClient: OkHttpClient = OkHttpClient(),
@@ -99,32 +103,54 @@ class AddonClient(
         return json.decodeFromJsonElement(ListSerializer(serializer), element)
     }
 
-    private suspend fun <T> request(url: String, parse: (String) -> T): T =
-        withContext(Dispatchers.IO) {
-            val displayUrl = AddonUrl.redact(url)
-            val request = Request.Builder()
-                .url(url)
-                .header("Accept", "application/json")
-                .get()
-                .build()
-            val body = try {
-                httpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw AddonException.HttpError(response.code, displayUrl)
+    private suspend fun <T> request(url: String, parse: (String) -> T): T {
+        val displayUrl = AddonUrl.redact(url)
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        val body = readBody(request, displayUrl)
+        return try {
+            parse(body)
+        } catch (error: AddonException) {
+            throw error
+        } catch (error: Exception) {
+            throw AddonException.ParseError(displayUrl, error)
+        }
+    }
+
+    private suspend fun readBody(request: Request, displayUrl: String): String =
+        suspendCancellableCoroutine { continuation ->
+            val call = httpClient.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) {
+                        continuation.resumeWithException(AddonException.NetworkError(displayUrl, e))
                     }
-                    response.body?.string().orEmpty()
                 }
-            } catch (error: AddonException) {
-                throw error
-            } catch (error: IOException) {
-                throw AddonException.NetworkError(displayUrl, error)
-            }
-            try {
-                parse(body)
-            } catch (error: AddonException) {
-                throw error
-            } catch (error: Exception) {
-                throw AddonException.ParseError(displayUrl, error)
-            }
+
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        response.use { res ->
+                            if (!res.isSuccessful) {
+                                if (continuation.isActive) {
+                                    continuation.resumeWithException(AddonException.HttpError(res.code, displayUrl))
+                                }
+                                return@use
+                            }
+                            val body = res.body?.string().orEmpty()
+                            if (continuation.isActive) {
+                                continuation.resume(body)
+                            }
+                        }
+                    } catch (error: Exception) {
+                        if (continuation.isActive) {
+                            continuation.resumeWithException(AddonException.NetworkError(displayUrl, error))
+                        }
+                    }
+                }
+            })
         }
 }

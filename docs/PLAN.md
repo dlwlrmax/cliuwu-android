@@ -43,7 +43,7 @@ app/src/main/java/com/cliuwu/app/
 ```
 
 Stack: Jetpack Compose Material 3, Navigation Compose, OkHttp, kotlinx.serialization,
-Room, DataStore, coroutines/Flow. Tests: JUnit + MockWebServer.
+Room, DataStore, coroutines/Flow, Coil 3 images. Tests: JUnit + MockWebServer.
 
 ## Addon / TorBox notes
 
@@ -74,11 +74,17 @@ Room, DataStore, coroutines/Flow. Tests: JUnit + MockWebServer.
   header. ✅ 42 tests pass, lint 0 errors, debug APK built; evidence in
   `docs/TDD_EVIDENCE.md`.
 
-### Phase 2 — Addon manager + catalog thật
-- UI addon manager nối repository; thêm URL từ clipboard; toggle/reorder/remove.
-- Catalog repository: gọi tất cả addon bật; home rails; discover/search/filter.
-- Detail fetch meta thật; stream/subtitle fetch từ các addon hỗ trợ.
-- **Exit:** dùng addon thật (Cinemeta + Torrentio/TorBox) load được dữ liệu.
+### Phase 2 — Addon manager + catalog thật (done)
+- UI addon manager nối repository; thêm URL từ clipboard; toggle/reorder/remove;
+  hủy install đang treo; lỗi URL được redact.
+- Catalog repository: gọi tất cả addon bật; home rails; discover/search/filter;
+  lỗi toàn bộ nguồn được surface; tôn trọng required extras; hủy request đúng.
+- Detail fetch meta thật, episodes nhóm theo mùa; stream picker theo addon;
+  subtitle addon gọi theo stream đã chọn (`videoHash`/`videoSize`).
+- Playback selection giữ qua rotation bằng `PlaybackViewModel`.
+- **Exit:** dùng addon thật (Cinemeta + Torrentio/TorBox) load được dữ liệu;
+  76 unit tests pass, lint 0 errors, debug APK built; evidence trong
+  `docs/TDD_EVIDENCE.md`. Cần test thiết bị thật khi có adb.
 
 ### Phase 3 — Player libmpv
 - Tích hợp `mpv-android-lib`; Surface lifecycle; `http-header-fields`;
