@@ -1,6 +1,9 @@
 package com.cliuwu.app.player
 
 import com.cliuwu.app.data.addon.Subtitle
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.nio.file.Files
 import com.cliuwu.app.data.repository.SubtitleOption
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -105,6 +108,23 @@ class MpvConfigTest {
     }
 
     @Test
+    fun subtitleCommandsCapTracksAndKeepPreferredSelection() {
+        val subtitles = (0 until 30).map { index ->
+            val lang = if (index == 20) "vie" else "eng"
+            SubtitleOption(
+                "Sub",
+                Subtitle(url = "https://sub/$index.srt", lang = lang, label = "Track $index"),
+            )
+        }
+
+        val commands = MpvConfig.subtitleCommands(subtitles, preferredLanguage = "vie")
+
+        assertEquals(MpvConfig.MAX_SUBTITLE_TRACKS, commands.size)
+        val selected = commands.single { it.flags == "select" }
+        assertEquals("https://sub/20.srt", selected.url)
+    }
+
+    @Test
     fun subtitleCommandsSelectFirstTrackWhenPreferredLanguageMissing() {
         val subtitles = listOf(
             SubtitleOption("Sub", Subtitle(url = "https://sub/eng.srt", lang = "eng", label = "English")),
@@ -145,6 +165,24 @@ class MpvConfigTest {
 
         assertEquals("select", commands[1].flags)
         assertEquals("por", commands[1].lang)
+    }
+
+    @Test
+    fun caBundleCopiesPackagedAssetAndRejectsMissingAsset() {
+        val dir = Files.createTempDirectory("cliuwu-ca").toFile()
+        try {
+            val target = File(dir, "cacert.pem")
+            val data = ("-----BEGIN CERTIFICATE-----\n" + "A".repeat(200)).toByteArray()
+            assertTrue(MpvConfig.ensureCaBundle({ ByteArrayInputStream(data) }, target))
+            assertEquals(data.size.toLong(), target.length())
+            assertEquals(String(data), target.readText())
+
+            val missingTarget = File(dir, "missing.pem")
+            assertFalse(MpvConfig.ensureCaBundle({ null }, missingTarget))
+            assertFalse(missingTarget.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test

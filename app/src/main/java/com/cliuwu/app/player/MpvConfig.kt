@@ -2,6 +2,8 @@ package com.cliuwu.app.player
 
 import com.cliuwu.app.data.addon.Subtitle
 import com.cliuwu.app.data.repository.SubtitleOption
+import java.io.File
+import java.io.InputStream
 import java.util.Locale
 
 data class MpvOptions(
@@ -20,6 +22,8 @@ data class SubtitleCommand(
 }
 
 object MpvConfig {
+    const val MAX_SUBTITLE_TRACKS = 8
+
     private val headerNamePattern = Regex("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
     fun options(headers: Map<String, String>, resumePositionMs: Long): MpvOptions {
@@ -84,8 +88,14 @@ object MpvConfig {
 
         val selectedIndex = candidates.indexOfFirst { matchesLanguage(it.lang, preferredLanguage) }
         val selected = if (selectedIndex >= 0) selectedIndex else if (candidates.isNotEmpty()) 0 else -1
-        return candidates.mapIndexed { index, command ->
-            if (index == selected) command.copy(flags = "select") else command
+        val limited = when {
+            candidates.size <= MAX_SUBTITLE_TRACKS -> candidates
+            selected !in 0 until MAX_SUBTITLE_TRACKS ->
+                candidates.take(MAX_SUBTITLE_TRACKS - 1) + candidates[selected]
+            else -> candidates.take(MAX_SUBTITLE_TRACKS)
+        }
+        return limited.map { command ->
+            if (command == candidates[selected]) command.copy(flags = "select") else command
         }
     }
 
@@ -100,6 +110,31 @@ object MpvConfig {
 
     fun secondsOptionValue(milliseconds: Long): String =
         String.format(Locale.US, "%.3f", milliseconds.coerceAtLeast(0L) / 1000.0)
+
+    fun tlsCaFile(filesDir: File): String =
+        File(filesDir, "cacert.pem").absolutePath
+
+    fun ensureCaBundle(openAsset: () -> InputStream?, targetFile: File): Boolean {
+        return try {
+            val input = openAsset() ?: return false
+            input.use { stream ->
+                val expectedSize = stream.available().toLong()
+                if (expectedSize > 0L && targetFile.isFile && targetFile.length() == expectedSize) {
+                    return true
+                }
+                targetFile.parentFile?.mkdirs()
+                val tempFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
+                tempFile.outputStream().use { output -> stream.copyTo(output) }
+                if (!tempFile.renameTo(targetFile)) {
+                    tempFile.copyTo(targetFile, overwrite = true)
+                    tempFile.delete()
+                }
+                targetFile.isFile && targetFile.length() > 0L
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     private fun matchesLanguage(trackLang: String, preferredLanguage: String): Boolean {
         val preferred = preferredLanguage.trim().lowercase(Locale.ROOT).replace('_', '-')

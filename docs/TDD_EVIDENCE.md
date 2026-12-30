@@ -786,3 +786,54 @@ pre-existing `ObsoleteSdkInt`). Personal arm64 release APK
 (`/tmp/opencode/cliuwu-0.1.1-arm64-personal.apk`, versionName 0.1.1,
 versionCode 101) includes the five selected defaults; public fallback template
 contains three public addons.
+
+# TDD Evidence — Playback crash fixes (TLS CA + subtitle cap)
+
+## Findings
+
+- Live direct AIOStreams/TorBox HTTPS playback on emulator API 34 exposed a real
+  libmpv integration defect: the library ships `assets/cacert.pem` but does not
+  copy it nor set `tls-ca-file`, so curl failed TLS verification for every
+  direct stream and subtitle URL. CPH1912 earlier only played through the
+  temporary HTTP local proxy. `MpvPlayerEngine` now extracts the packaged `cacert.pem` via
+  `MpvConfig.ensureCaBundle` before creating `MPV` and sets `tls-ca-file` to
+  `filesDir/cacert.pem`, closing the native player if setup fails.
+- With TLS working, the player applied all 97 fetched subtitles via `sub-add`
+  at once; emulator logcat showed continuous `Track added` and native heap
+  ~432 MB (PSS ~555 MB). That flood is the leading suspect for M15 native
+  crash/OOM. `MpvConfig.subtitleCommands` now caps tracks at
+  `MAX_SUBTITLE_TRACKS = 8` while keeping the preferred-language track
+  selected even when it appears later in the list.
+
+## RED / GREEN
+
+- Added `MpvConfigTest.subtitleCommandsCapTracksAndKeepPreferredSelection`
+  (track 20 of 30 preferred must be selected in an 8-track list); targeted
+  JVM run passed after implementation (`/tmp/opencode/subcap-build.log`).
+- `MpvConfigTest.caBundleCopiesPackagedAssetAndRejectsMissingAsset` covers
+  extraction and missing-asset failure. Instrumentation
+  `MpvEngineInstrumentedTest.libmpvInitializesOnDevice` deletes
+  `filesDir/cacert.pem`, asserts deletion, then asserts the engine recreates a
+  >100 KB CA bundle. Oracle follow-up also required checking copy and
+  `setOptionString` failures, closing `MPV` on partial init, and avoiding the
+  library's full `Utils.copyAssets` font/config side effects on the main thread.
+
+## Guarantee table
+
+| Guarantee | Test / evidence |
+| --- | --- |
+| HTTPS CA bundle copied and configured before stream/subtitle loads | `MpvConfigTest` CA extraction test; `MpvEngineInstrumentedTest` CA-file assertions; emulator logcat shows 0 TLS errors for direct `https://` stream/subtitle opens |
+| Subtitle track list bounded | `MpvConfigTest.subtitleCommandsCapTracksAndKeepPreferredSelection`; emulator `Track added` stayed at 8, native heap dropped from ~432 MB to ~289 MB |
+| Preferred subtitle still selected within cap | same JVM test plus existing alias/fallback tests |
+| Direct AIOStreams HTTPS 1080p playback | emulator API 34: played to 2:38+ with direct HTTPS stream and 97 fetched subtitles advertised (`CC 97`), no FATAL/SIGSEGV |
+
+Follow-up verification after oracle fixes: full
+`./gradlew :app:testDebugUnitTest` exited 0 (`/tmp/opencode/crashfix-fulltests.log`):
+174 JVM tests, 0 failures; `:app:lintDebug` 0 errors / 20 warnings
+(`/tmp/opencode/crashfix-final2.log`); emulator API 34 connected tests 5/5
+passed (`/tmp/opencode/crashfix-connected2.log`); direct AIOStreams HTTPS
+1080p smoke reached 0:16 with 8 `Track added`, 0 TLS errors, no fatal
+(`/tmp/opencode/emu-smoke-install.log`). Remaining gap: M15 crash
+reproduction/logcat not yet available; the two fixes target confirmed TLS
+failure and subtitle-flood memory pressure, but device confirmation is
+pending.

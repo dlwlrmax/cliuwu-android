@@ -256,3 +256,19 @@ ANDROID_SERIAL=GYZSKNJJTCUWEUPJ ./gradlew :app:connectedDebugAndroidTest --conso
   built. Clean no-local-override fallback verified with public 3-addon template.
   Remaining: AIOStreams Local is Tailscale-private so CPH1912 seeded only 4 of 5
   defaults; M15 has Tailscale and must be smoke-tested separately.
+
+## Playback crash fixes (in progress)
+
+- `MpvPlayerEngine` extracts only the packaged `cacert.pem` via
+  `MpvConfig.ensureCaBundle`, sets `tls-ca-file`, and fails closed (including
+  closing `MPV`) if setup fails; direct HTTPS streams/subtitles now verify on
+  emulator API 34.
+- `MpvConfig.subtitleCommands` caps applied subtitle tracks at 8 while keeping
+  the preferred-language track selected; 97-track flood dropped native heap
+  from ~432 MB to ~289 MB on emulator.
+- Oracle review findings fixed (silent TLS setup failure, native player leak
+  on partial init, heavy `Utils.copyAssets` side effects replaced by CA-only
+  extraction, deletion assertion in instrumentation test).
+- Verified 174 JVM tests, lint 0 errors / 20 warnings, debug/release builds,
+  5/5 emulator instrumentation tests, and direct AIOStreams 1080p playback on
+  emulator API 34 without crash. M15 logcat/reproduction pending.

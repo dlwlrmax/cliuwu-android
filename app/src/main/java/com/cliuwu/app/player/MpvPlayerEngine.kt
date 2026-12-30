@@ -5,6 +5,7 @@ import android.view.Surface
 import `is`.xyz.mpv.MPV
 import `is`.xyz.mpv.MPVNode
 import `is`.xyz.mpv.propFlow
+import java.io.File
 import kotlin.math.roundToLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +23,25 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
     override val state: StateFlow<EngineState> = _state.asStateFlow()
 
     private val mpv: MPV? = try {
-        MPV(context.applicationContext)
+        val appContext = context.applicationContext
+        // libmpv does not use Android's CA store and the library does not
+        // extract its packaged cacert.pem before creating MPV.
+        val caFile = File(MpvConfig.tlsCaFile(appContext.filesDir))
+        val copied = MpvConfig.ensureCaBundle(
+            openAsset = { appContext.assets.open("cacert.pem") },
+            targetFile = caFile,
+        )
+        if (!copied) error("CA bundle unavailable")
+        val player = MPV(appContext)
+        try {
+            if (player.setOptionString("tls-ca-file", caFile.absolutePath) < 0) {
+                error("tls-ca-file rejected")
+            }
+            player
+        } catch (failure: Throwable) {
+            player.close()
+            throw failure
+        }
     } catch (_: Throwable) {
         _state.update {
             it.copy(
