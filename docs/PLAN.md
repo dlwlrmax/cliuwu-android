@@ -100,19 +100,20 @@ Room, DataStore, coroutines/Flow, Coil 3 images. Tests: JUnit + MockWebServer.
   1080p playback + resume + rotation still need on-device verification (no adb
   device in environment yet). PiP/foreground intentionally deferred.
 
-### Phase 4 — Library + autoplay (code + JVM checks done; device pending)
+### Phase 4 — Library + autoplay (done; device migration verified)
 - Room v2 (`favorite_media`, `watch_progress`, `watch_history`) with explicit
   `MIGRATION_1_2` preserving addons; repository stores only metadata/progress,
   never stream URLs/headers/subtitle URLs.
 - Real Thư viện tabs (Tiếp tục/Yêu thích/Lịch sử/Tải về), favorite toggle on
   detail, continue-watching rail on home, resume/progress recording, autoplay
   next episode selecting matching `bingeGroup` first then first playable.
-- Checked: unit tests, lint, debug APK build; evidence in
-  `docs/TDD_EVIDENCE.md`.
-- **Exit:** 122 JVM tests pass, lint 0 errors, debug APK built. Persistence
-  across restart/autoplay are covered with repository/view-model fakes; real
-  Room migration execution and on-device autoplay still need verification (no
-  adb device). Account sync remains optional/deferred.
+- Checked: unit tests, lint, debug APK build; instrumented tests on physical
+  CPH1912 (Android 8.1, API 27) cover real v1→v2 Room migration, library DAO,
+  and libmpv native initialization; app installed and launched without crash.
+  Evidence in `docs/TDD_EVIDENCE.md`.
+- **Exit:** 122 JVM tests + 3 instrumented device tests pass, lint 0 errors,
+  debug APK built. Account sync remains optional/deferred; real TorBox 1080p
+  playback and on-device autoplay still need a live addon/stream test.
 
 ### Phase 5 — Polish + Android TV
 - D-pad focus, TV navigation rail, lỗi/empty/loading, lint, release signing, docs.
@@ -126,11 +127,13 @@ export JAVA_HOME="$HOME/.local/share/jdks/temurin-21"
 export PATH="$JAVA_HOME/bin:$PATH"
 ./gradlew :app:testDebugUnitTest --console=plain
 ./gradlew :app:lintDebug :app:assembleDebug --console=plain
+ANDROID_SERIAL=GYZSKNJJTCUWEUPJ ./gradlew :app:connectedDebugAndroidTest --console=plain
 ```
 
 ## Risks / limits
 
-- Không có thiết bị adb hiện tại → verify cài/chạy thủ công sau.
+- Đã test trên CPH1912 Android 8.1 (API 27) qua adb; chưa test live TorBox
+  playback/autoplay vì chưa cấu hình addon/stream thật.
 - URL TorBox/debrid có thể hết hạn hoặc cần headers; parser giữ nguyên headers.
 - GPL libmpv chỉ ổn vì app cá nhân, không phân phối.
 - Addon bên thứ ba có thể trả JSON lệch spec; parser dùng `ignoreUnknownKeys` và

@@ -388,9 +388,36 @@ Result (final after oracle fixes; log `/tmp/opencode/phase4-final.log`):
 - Unit tests: **122 tests, 0 failures, 0 errors, 0 skipped** (18 new Phase 4
   tests: `LibraryRepositoryTest` 9, `NextEpisodeSelectorTest` 3,
   `PlaybackSelectionTest` 1, `PlayerViewModelTest` +5; previous 104 retained).
-- Lint: **0 errors, 17 warnings** (dependency-update notices + pre-existing
-  obsolete `-v26` mipmap). Debug APK assembled successfully.
+- Lint: **0 errors, 20 warnings** (dependency-update notices including
+  instrumentation deps + pre-existing obsolete `-v26` mipmap). Debug APK
+  assembled successfully.
 - `git diff --check`: exit 0.
+
+### Instrumented device evidence
+
+Device: OPPO CPH1912, Android 8.1.0 (API 27), arm64-v8a, serial
+`GYZSKNJJTCUWEUPJ`.
+
+Command (final log `/tmp/opencode/phase4-connected-final.log`):
+
+```bash
+ANDROID_SERIAL=GYZSKNJJTCUWEUPJ ./gradlew :app:connectedDebugAndroidTest :app:lintDebug --console=plain
+```
+
+Result: **3 tests, 0 failures/errors/skipped**; lint 0 errors/20 warnings:
+- `CliuwuDatabaseInstrumentedTest.migrationFromV1PreservesAddonsAndCreatesLibraryTables`
+  — creates real v1 SQLite DB, opens Room v2 with `MIGRATION_1_2`, verifies
+  addon preserved and favorite/progress/history queries work.
+- `CliuwuDatabaseInstrumentedTest.libraryDaoDeletesProgressFromOtherEpisodesOfSameMedia`
+  — real Room DAO observation/delete queries and favorite preservation; history
+  `INSERT OR IGNORE` is exercised in the migration test above.
+- `MpvEngineInstrumentedTest.libmpvInitializesOnDevice` — `MpvPlayerEngine`
+  constructs native libmpv on API 27 without error and releases cleanly.
+
+APK install/launch smoke: `adb install -r app-debug.apk` success;
+`am start -W -n com.cliuwu.app/.MainActivity` status ok, process running,
+resumed activity `com.cliuwu.app/.MainActivity`, no fatal exception in logcat.
+Screenshot: `/tmp/opencode/phase4-screen.png`.
 
 ## Oracle review
 
@@ -440,8 +467,10 @@ before final verification:
 
 ## Coverage / gaps (Phase 4)
 
-- JVM tests use fake DAO/engine; no instrumented Room migration execution and
-  no Android device for real restart/autoplay verification.
+- JVM tests use fake DAO/engine; instrumented device tests cover real Room
+  migration/DAO and libmpv native initialization on API 27.
+- Real live TorBox 1080p playback, restart persistence with user addons, and
+  autoplay on device still need a configured addon/stream test.
 - Account sync remains optional/deferred.
 - Autoplay loops through remaining episodes and falls back to first playable;
   exhaustion/fetch failure silently stops (no dedicated error UI yet).
