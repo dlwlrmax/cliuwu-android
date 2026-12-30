@@ -41,7 +41,9 @@ Personal project. Android TV layout/D-pad support, release signing, and GitHub s
   while app-critical `tls-ca-file`/`tls-verify=yes`/`force-window=no` are
   re-enforced
 - Settings screen (avatar tap on Home): preferred subtitle language,
-  autoplay-next toggle, addon manager shortcut, app update card, and version info
+  autoplay-next toggle, default playback speed, subtitle appearance (size, font
+  family, color, outline, vertical position, bold/italic with live preview),
+  addon manager shortcut, app update card, and version info
 - Playback preloading: while an episode plays, the next episode's stream and
   subtitle list are prefetched in memory (bounded cache), so manual next and
   autoplay can switch instantly without duplicate network requests

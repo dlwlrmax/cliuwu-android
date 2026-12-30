@@ -5,7 +5,28 @@ data class SubtitleLanguageOption(
     val label: String,
 )
 
+data class SettingsChoice(
+    val value: String,
+    val label: String,
+)
+
 object SettingsOptions {
+    val subtitleFonts: List<SettingsChoice> = listOf(
+        SettingsChoice("sans-serif", "Mặc định"),
+        SettingsChoice("serif", "Serif"),
+        SettingsChoice("monospace", "Monospace"),
+    )
+
+    val subtitleColors: List<SettingsChoice> = listOf(
+        SettingsChoice("#FFFFFF", "Trắng"),
+        SettingsChoice("#FFFF66", "Vàng"),
+        SettingsChoice("#80D8FF", "Xanh nhạt"),
+        SettingsChoice("#B9F6CA", "Xanh lá"),
+        SettingsChoice("#FFB3C7", "Hồng"),
+    )
+
+    val playbackSpeeds: List<Double> = listOf(0.75, 1.0, 1.25, 1.5, 2.0)
+
     val subtitleLanguages: List<SubtitleLanguageOption> = listOf(
         SubtitleLanguageOption("vie", "Tiếng Việt"),
         SubtitleLanguageOption("eng", "English"),
@@ -27,4 +48,11 @@ object SettingsOptions {
         return subtitleLanguages.firstOrNull { it.code.equals(trimmed, ignoreCase = true) }?.label
             ?: trimmed
     }
+
+    /**
+     * mpv `sub-pos=100` anchors subtitles at the bottom and lower values move them
+     * upward; convert that to a monotonically increasing preview top inset in dp.
+     */
+    fun subtitlePreviewTopInsetDp(position: Int): Float =
+        ((position.coerceIn(10, 100) - 10) / 90f) * 100f
 }

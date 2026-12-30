@@ -17,6 +17,7 @@ import com.cliuwu.app.player.MpvConfig
 import com.cliuwu.app.player.PlaybackResume
 import com.cliuwu.app.player.PlayerEngine
 import com.cliuwu.app.player.SubtitleCommand
+import com.cliuwu.app.player.SubtitleStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -41,6 +42,8 @@ class PlayerViewModel(
     private val engine: PlayerEngine,
     private val library: PlaybackLibrary = PlaybackLibrary.NoOp,
     private val autoPlayNext: Flow<Boolean> = flowOf(true),
+    private val subtitleStyle: Flow<SubtitleStyle> = flowOf(SubtitleStyle()),
+    private val defaultPlaybackSpeed: Flow<Double> = flowOf(1.0),
     private val resolveNextSelection: suspend (PlaybackSelection) -> PlaybackSelection? = { null },
 ) : ViewModel() {
     val engineState: StateFlow<EngineState> = engine.state
@@ -65,6 +68,8 @@ class PlayerViewModel(
 
     private var resumePositionMs = 0L
     private var preferredLanguage = "vie"
+    private var currentSubtitleStyle = SubtitleStyle()
+    private var defaultSpeed = 1.0
     private var subtitleCommands: List<SubtitleCommand> = emptyList()
     private var subtitleGeneration = 0
     private var released = false
@@ -93,7 +98,9 @@ class PlayerViewModel(
 
     init {
         viewModelScope.launch {
-            preferredLanguage = runCatching { subtitleLanguage.first() }.getOrDefault("vie")
+            preferredLanguage = subtitleLanguage.firstOrDefault("vie")
+            currentSubtitleStyle = subtitleStyle.firstOrDefault(SubtitleStyle())
+            defaultSpeed = defaultPlaybackSpeed.firstOrDefault(1.0)
             loadSelection(selection)
         }
 
@@ -222,7 +229,7 @@ class PlayerViewModel(
         selectionGeneration++
         retryJob = viewModelScope.launch {
             resumePositionMs = currentResumeMs()
-            loadEngine()
+            loadEngine(engineState.value.speed.coerceIn(0.25, 3.0))
             if (subtitleCommands.isEmpty()) {
                 startSubtitleFetch(preferredLanguage, replace = true)
             }
@@ -267,17 +274,19 @@ class PlayerViewModel(
         selectionGeneration++
         resumePositionMs = 0L
         recordedCompletedFor = null
-        loadEngine()
+        loadEngine(engineState.value.speed.coerceIn(0.25, 3.0))
     }
 
     private fun resumeKey(target: PlaybackSelection = _activeSelection.value): String =
         PlaybackResume.positionKey(target.videoId)
 
-    private fun loadEngine() {
+    private fun loadEngine(speed: Double = defaultSpeed) {
         val current = _activeSelection.value
         val options = MpvConfig.options(
             current.stream.stream.requestHeaders(),
             resumePositionMs,
+            subtitleStyle = currentSubtitleStyle,
+            playbackSpeed = speed,
         )
         engine.load(
             current.stream.stream.url.orEmpty(),
@@ -489,6 +498,14 @@ class PlayerViewModel(
         engine.release()
     }
 
+    private suspend fun <T> Flow<T>.firstOrDefault(default: T): T = try {
+        first()
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Exception) {
+        default
+    }
+
     private fun toDurationMs(seconds: Double): Long =
         (seconds.coerceAtLeast(0.0) * 1000.0).toLong()
 
@@ -516,6 +533,8 @@ class PlayerViewModel(
                         engine = engineFactory(),
                         library = library,
                         autoPlayNext = preferences.autoPlayNext,
+                        subtitleStyle = preferences.subtitleStyle,
+                        defaultPlaybackSpeed = preferences.defaultPlaybackSpeed,
                         resolveNextSelection = resolve@{ current ->
                             val remaining = current.nextEpisodes
                             for ((index, next) in remaining.withIndex()) {

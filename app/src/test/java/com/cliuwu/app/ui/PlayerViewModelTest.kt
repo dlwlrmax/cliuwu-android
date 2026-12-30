@@ -18,6 +18,7 @@ import com.cliuwu.app.player.EngineState
 import com.cliuwu.app.player.MpvOptions
 import com.cliuwu.app.player.PlayerEngine
 import com.cliuwu.app.player.SubtitleCommand
+import com.cliuwu.app.player.SubtitleStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -854,6 +855,47 @@ class PlayerViewModelTest {
         assertEquals(2, engine.loadCalls)
     }
 
+    @Test
+    fun passesSubtitleStyleAndDefaultSpeedToEngine() {
+        val engine = FakeEngine()
+        val style = SubtitleStyle(
+            fontSize = 70,
+            fontFamily = "serif",
+            color = "#FFFF66",
+            outlineSize = 4.5,
+            position = 80,
+            bold = true,
+            italic = true,
+        )
+        createViewModel(
+            engine = engine,
+            subtitleStyle = flowOf(style),
+            defaultPlaybackSpeed = flowOf(1.5),
+        )
+
+        assertEquals(style, engine.loadedOptions?.subtitleStyle)
+        assertEquals(1.5, engine.loadedOptions?.playbackSpeed!!, 0.001)
+    }
+
+    @Test
+    fun retryPreservesUserSelectedSpeedInsteadOfDefault() {
+        val engine = FakeEngine()
+        val viewModel = createViewModel(
+            engine = engine,
+            defaultPlaybackSpeed = flowOf(1.0),
+        )
+        engine.stateValue = EngineState(
+            ready = true,
+            paused = false,
+            speed = 1.75,
+            errorMessage = "network error",
+        )
+
+        viewModel.retry()
+
+        assertEquals(1.75, engine.loadedOptions?.playbackSpeed!!, 0.001)
+    }
+
     private fun createViewModel(
         engine: FakeEngine,
         store: FakeResumeStore = FakeResumeStore(),
@@ -862,6 +904,8 @@ class PlayerViewModelTest {
         initialSelection: PlaybackSelection = selection(embeddedSubtitles),
         library: PlaybackLibrary = PlaybackLibrary.NoOp,
         autoPlayNext: Flow<Boolean> = flowOf(true),
+        subtitleStyle: Flow<SubtitleStyle> = flowOf(SubtitleStyle()),
+        defaultPlaybackSpeed: Flow<Double> = flowOf(1.0),
         resolveNext: suspend (PlaybackSelection) -> PlaybackSelection? = { null },
         fetchSubtitlesOverride: (suspend (PlaybackSelection) -> SubtitlesResult)? = null,
     ): PlayerViewModel = PlayerViewModel(
@@ -879,6 +923,8 @@ class PlayerViewModelTest {
         engine = engine,
         library = library,
         autoPlayNext = autoPlayNext,
+        subtitleStyle = subtitleStyle,
+        defaultPlaybackSpeed = defaultPlaybackSpeed,
         resolveNextSelection = resolveNext,
     )
 

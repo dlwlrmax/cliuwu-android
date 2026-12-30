@@ -192,6 +192,11 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
             )
         } ?: player.setOptionString("start", "none")
         request.slang?.let { player.setOptionString("slang", it) }
+        for ((name, value) in MpvConfig.styleOptions(request.options.subtitleStyle, request.options.playbackSpeed)) {
+            if (player.setOptionString(name, value) < 0) {
+                Log.w(TAG, "Failed to apply playback option $name")
+            }
+        }
 
         // Headers and user-agent are file-local so subtitle/addon requests made
         // by this mpv instance never receive stream credentials.

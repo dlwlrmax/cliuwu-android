@@ -6,10 +6,22 @@ import java.io.File
 import java.io.InputStream
 import java.util.Locale
 
+data class SubtitleStyle(
+    val fontSize: Int = 55,
+    val fontFamily: String = "sans-serif",
+    val color: String = "#FFFFFF",
+    val outlineSize: Double = 3.0,
+    val position: Int = 90,
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+)
+
 data class MpvOptions(
     val userAgent: String?,
     val httpHeaderFields: String?,
     val startSeconds: Double?,
+    val subtitleStyle: SubtitleStyle = SubtitleStyle(),
+    val playbackSpeed: Double = 1.0,
 )
 
 data class SubtitleCommand(
@@ -26,7 +38,12 @@ object MpvConfig {
 
     private val headerNamePattern = Regex("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
-    fun options(headers: Map<String, String>, resumePositionMs: Long): MpvOptions {
+    fun options(
+        headers: Map<String, String>,
+        resumePositionMs: Long,
+        subtitleStyle: SubtitleStyle = SubtitleStyle(),
+        playbackSpeed: Double = 1.0,
+    ): MpvOptions {
         var userAgent: String? = null
         val headerFields = mutableListOf<String>()
 
@@ -49,6 +66,37 @@ object MpvConfig {
             userAgent = userAgent,
             httpHeaderFields = headerFields.joinToString(",").ifEmpty { null },
             startSeconds = PlaybackResume.startSeconds(resumePositionMs),
+            subtitleStyle = subtitleStyle,
+            playbackSpeed = playbackSpeed.coerceIn(0.25, 3.0),
+        )
+    }
+
+    private val allowedFonts = setOf("sans-serif", "serif", "monospace")
+    private val colorPattern = Regex("^#[0-9A-Fa-f]{6}$")
+
+    fun normalizeFontFamily(fontFamily: String): String {
+        val normalized = fontFamily.trim().lowercase(Locale.ROOT)
+        return normalized.takeIf { it in allowedFonts } ?: "sans-serif"
+    }
+
+    fun normalizeSubtitleColor(color: String): String {
+        val trimmed = color.trim()
+        return trimmed.takeIf { colorPattern.matches(it) }?.uppercase(Locale.ROOT) ?: "#FFFFFF"
+    }
+
+    fun styleOptions(style: SubtitleStyle, playbackSpeed: Double): List<Pair<String, String>> {
+        val font = normalizeFontFamily(style.fontFamily)
+        val color = normalizeSubtitleColor(style.color)
+        return listOf(
+            "sub-font-size" to style.fontSize.coerceIn(30, 80).toString(),
+            "sub-font" to font,
+            "sub-color" to color,
+            "sub-border-size" to String.format(Locale.US, "%.1f", style.outlineSize.coerceIn(0.0, 8.0)),
+            "sub-pos" to style.position.coerceIn(10, 100).toString(),
+            "sub-bold" to if (style.bold) "yes" else "no",
+            "sub-italic" to if (style.italic) "yes" else "no",
+            "sub-ass-override" to "force",
+            "speed" to String.format(Locale.US, "%.2f", playbackSpeed.coerceIn(0.25, 3.0)),
         )
     }
 

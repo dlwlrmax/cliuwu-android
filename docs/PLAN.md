@@ -359,8 +359,14 @@ ANDROID_SERIAL=GYZSKNJJTCUWEUPJ ./gradlew :app:connectedDebugAndroidTest --conso
 - `gradle.properties` enables `org.gradle.parallel=true` and
   `org.gradle.caching=true`.
 - Settings screen from Home avatar: preferred subtitle language, auto-play-next
-  switch, addon shortcut, update card, and version info (`SettingsOptions` +
-  `SettingsScreen`).
+  switch, default playback speed, subtitle appearance (font size/family/color/
+  outline/position/bold/italic + preview), addon shortcut, update card, and
+  version info (`SettingsOptions` + `SettingsScreen`). Subtitle style and
+  default speed flow through `MpvConfig.styleOptions` into mpv options at load;
+  oracle fixes add atomic stepper adjustments, ASS override forced, validated
+  preference values, selectable semantics, and speed preservation on retry/replay;
+  follow-up fixes correct preview position direction and collapse toggle/language
+  rows to single accessible focus targets.
 - Oracle hardening: re-apply `tls-verify=yes` after custom config; explicit
   Lua/input trust warning + import confirmation dialog; canonical managed-dir
   validation rejecting symlinked `mpv`/`scripts`/`shaders` dirs and store

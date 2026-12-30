@@ -262,3 +262,59 @@ class MpvConfigTest {
         assertEquals(listOf("https://sub/a.srt", "https://sub/b.srt"), demoted.map { it.url })
     }
 }
+
+// Phase: settings for subtitle appearance and default playback speed
+class MpvConfigStyleTest {
+    @org.junit.Test
+    fun styleOptionsClampAndFormatSubtitleAppearance() {
+        val style = SubtitleStyle(
+            fontSize = 200,
+            fontFamily = "comic",
+            color = "bad",
+            outlineSize = 99.0,
+            position = 150,
+            bold = true,
+            italic = false,
+        )
+        org.junit.Assert.assertEquals(
+            listOf(
+                "sub-font-size" to "80",
+                "sub-font" to "sans-serif",
+                "sub-color" to "#FFFFFF",
+                "sub-border-size" to "8.0",
+                "sub-pos" to "100",
+                "sub-bold" to "yes",
+                "sub-italic" to "no",
+                "sub-ass-override" to "force",
+                "speed" to "3.00",
+            ),
+            MpvConfig.styleOptions(style, 99.0),
+        )
+    }
+
+    @org.junit.Test
+    fun normalizesInvalidFontAndColorValues() {
+        org.junit.Assert.assertEquals("sans-serif", MpvConfig.normalizeFontFamily("comic"))
+        org.junit.Assert.assertEquals("serif", MpvConfig.normalizeFontFamily(" Serif "))
+        org.junit.Assert.assertEquals("#FFFFFF", MpvConfig.normalizeSubtitleColor("bad"))
+        org.junit.Assert.assertEquals("#AABBCC", MpvConfig.normalizeSubtitleColor(" #aabbcc "))
+    }
+
+    @org.junit.Test
+    fun optionsCarrySubtitleStyleAndPlaybackSpeed() {
+        val style = SubtitleStyle(fontSize = 64, color = "#FFFF00", outlineSize = 4.0, position = 80)
+        val options = MpvConfig.options(
+            headers = emptyMap(),
+            resumePositionMs = 0L,
+            subtitleStyle = style,
+            playbackSpeed = 1.5,
+        )
+        org.junit.Assert.assertEquals(style, options.subtitleStyle)
+        org.junit.Assert.assertEquals(1.5, options.playbackSpeed, 0.0001)
+        org.junit.Assert.assertEquals(
+            listOf("sub-font-size" to "64", "sub-color" to "#FFFF00", "speed" to "1.50"),
+            MpvConfig.styleOptions(options.subtitleStyle, options.playbackSpeed)
+                .filter { it.first == "sub-font-size" || it.first == "sub-color" || it.first == "speed" },
+        )
+    }
+}

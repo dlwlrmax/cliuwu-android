@@ -1019,3 +1019,23 @@ pending.
 - `gradle.properties` parallel/build-cache flags are verified by successful
   full builds; configuration cache remains disabled pending taskGraph/custom
   task compatibility testing.
+
+
+## Settings: subtitle appearance and default speed
+
+- RED: `MpvConfigStyleTest` (`styleOptionsClampAndFormatSubtitleAppearance`,
+  `optionsCarrySubtitleStyleAndPlaybackSpeed`) and `SettingsStyleOptionsTest`
+  (`stylePresetsProvideSafeKnownChoices`) failed compile before `SubtitleStyle`,
+  `MpvConfig.styleOptions`, font/color presets and VM plumbing existed
+  (`/tmp/opencode/settings-style-red.log`).
+- GREEN: targeted tests + debug build passed (`/tmp/opencode/settings-style-green.log`).
+- Implemented: `SubtitleStyle` defaults; DataStore flows/setters for size 30–80,
+  font family (`sans-serif`/`serif`/`monospace`), color palette, outline 0–8,
+  position 10–100, bold/italic, default playback speed 0.25–3.0; Settings UI
+  with live preview, steppers/chips toggles; `PlayerViewModel` passes style and
+  default speed in `MpvOptions`; `MpvPlayerEngine.startPendingLoad` applies
+  `sub-font-size`, `sub-font`, `sub-color`, `sub-border-size`, `sub-pos`,
+  `sub-bold`, `sub-italic`, `speed`.
+- Oracle fixes: relative atomic DataStore stepper edits (`adjustSubtitle*`) prevent rapid-tap lost updates; retry/replay preserve current engine speed while new videos use default; preview renders outline and vertical position; `sub-ass-override=force` applies user style to ASS subtitles; font/color normalized on read/write; choice chips use selectable/radio semantics; preference flow reads rethrow cancellation; removed dead `colorLabel`.
+- Follow-up oracle fixes: preview position mapping corrected (`settings: sub-pos=100` bottom) via testable `SettingsOptions.subtitlePreviewTopInsetDp`; toggle and language rows are single focus targets with `Role.Switch`/`Role.RadioButton` semantics; added position-direction test.
+- Final full run: 214 JVM tests, 0 failures/errors/skipped, lint 0 errors / 20 warnings (`/tmp/opencode/settings-style-final3.log`); `git diff --check` clean. Emulator UI smoke verified Settings preview/stepper controls (`/tmp/opencode/style-settings.xml`).
