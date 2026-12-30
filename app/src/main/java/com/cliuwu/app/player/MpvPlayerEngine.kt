@@ -99,6 +99,7 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
         }
 
         pendingLoad = LoadRequest(url.trim(), options, slang)
+        pendingSubtitles = emptyList()
         subtitlesApplied = false
         _state.update {
             it.copy(

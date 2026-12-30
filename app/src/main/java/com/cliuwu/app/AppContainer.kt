@@ -8,6 +8,7 @@ import com.cliuwu.app.data.local.CliuwuDatabase
 import com.cliuwu.app.data.local.PreferenceResumeStore
 import com.cliuwu.app.data.repository.AddonRepository
 import com.cliuwu.app.data.repository.CatalogRepository
+import com.cliuwu.app.data.repository.LibraryRepository
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +21,9 @@ class AppContainer(context: Context) {
         appContext,
         CliuwuDatabase::class.java,
         "cliuwu.db",
-    ).build()
+    )
+        .addMigrations(CliuwuDatabase.MIGRATION_1_2)
+        .build()
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -35,4 +38,5 @@ class AppContainer(context: Context) {
 
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val resumeStore = PreferenceResumeStore(preferences, applicationScope)
+    val libraryRepository = LibraryRepository(database.libraryDao(), applicationScope)
 }

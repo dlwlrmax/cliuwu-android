@@ -331,3 +331,117 @@ before final verification:
 - Resume stored in DataStore (videoId-scoped ms); Phase 4 replaces with Room
   history/progress.
 - No JaCoCo coverage task configured; test counts from JUnit XML reports.
+
+# TDD Evidence — Phase 4 (library + autoplay)
+
+Date: 2026-12-30
+
+## Test journeys
+
+1. **Library persistence** — favorites upsert/remove persist through a fresh
+   repository instance; `recordStarted`/`recordProgress` populate history and
+   continue-watching with metadata/progress; near-end progress is ignored;
+   `recordCompleted` removes continue-watching and keeps a completed history
+   row.
+2. **Next-episode selection** — `nextEpisodesAfter` returns later episodes in
+   order; `NextEpisodeSelector` prefers a playable stream with matching
+   `bingeGroup` and falls back to the first playable stream.
+3. **Playback recording + autoplay** — player records start/progress/completion;
+   on EOF with autoplay enabled it marks the old episode complete, switches
+   `activeSelection`, loads the next episode URL, and records the next start;
+   disabled autoplay leaves selection unchanged.
+
+## RED evidence
+
+Command:
+
+```bash
+export JAVA_HOME="$HOME/.local/share/jdks/temurin-21"
+export ANDROID_HOME="$HOME/.local/share/android-sdk"
+export PATH="$JAVA_HOME/bin:$PATH"
+./gradlew :app:testDebugUnitTest \
+  --tests 'com.cliuwu.app.data.local.LibraryRepositoryTest' \
+  --tests 'com.cliuwu.app.data.repository.NextEpisodeSelectorTest' \
+  --tests 'com.cliuwu.app.data.repository.PlaybackSelectionTest' \
+  --tests 'com.cliuwu.app.ui.PlayerViewModelTest' \
+  --console=plain
+```
+
+Compile-time RED before implementation: unresolved `LibraryRepository`,
+`PlaybackEpisode`, `PlaybackLibrary`, `NextEpisodeSelector`,
+`nextEpisodesAfter`, `PlaybackSelection.posterUrl/nextEpisodes`,
+`PlayerViewModel.activeSelection` and new constructor parameters. Log:
+`/tmp/opencode/phase4-red.log`.
+
+## GREEN evidence
+
+Command:
+
+```bash
+export JAVA_HOME="$HOME/.local/share/jdks/temurin-21"
+export ANDROID_HOME="$HOME/.local/share/android-sdk"
+export PATH="$JAVA_HOME/bin:$PATH"
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --console=plain
+```
+
+Result (final after oracle fixes; log `/tmp/opencode/phase4-final.log`):
+- Unit tests: **122 tests, 0 failures, 0 errors, 0 skipped** (18 new Phase 4
+  tests: `LibraryRepositoryTest` 9, `NextEpisodeSelectorTest` 3,
+  `PlaybackSelectionTest` 1, `PlayerViewModelTest` +5; previous 104 retained).
+- Lint: **0 errors, 17 warnings** (dependency-update notices + pre-existing
+  obsolete `-v26` mipmap). Debug APK assembled successfully.
+- `git diff --check`: exit 0.
+
+## Oracle review
+
+Read-only review (session `ses_d3a75d467ffeVyS1IDPGH4BIfB`) findings addressed
+before final verification:
+- [High] `loadSelection` swapped selection before resume load, letting 5s/paused
+  saves run with new selection and old ended/duration state. Fixed by loading
+  resume first, CancellationException-aware handling, and generation guard
+  before atomic swap/load.
+- [High] `replay`/`retry` did not cancel pending autoplay. Fixed by cancelling
+  `autoplayJob` and bumping selection generation; test
+  `replayCancelsInFlightAutoplay`.
+- [Medium] Sticky completion flag suppressed completion after seeking back and
+  saving progress. Reset marker on progress save; test
+  `seekingBackAfterNearEndSaveResetsCompletionMarker`.
+- [Medium] `MpvPlayerEngine.load` left previous pending subtitles. Cleared on
+  load and reapplied current commands after each engine load.
+- [Medium] Favorite toggle was cancellable with the detail screen and rapid
+  taps could race. Serialized through repository queue + mutex; detail uses
+  `toggleFavoriteAsync`; test `asyncTogglesAreSerialized`.
+- [Medium] Continue-watching clicks reopened default episode. Detail route now
+  accepts optional `videoId`, home/library pass the episode video ID.
+- [Low] Stale progress for other episodes of same series. Added
+  `deleteProgressForMedia` on start/progress; test
+  `switchingEpisodesReplacesStaleContinueWatchingProgress`.
+- [Low] `recordStarted` reset history progress on retry/start. Added
+  insert-if-absent history write; test
+  `startingAgainDoesNotResetExistingHistoryProgress`.
+- [Low] Unknown duration rows entered Continue Watching with negative label.
+  Filter requires positive duration and clamps remaining time; test
+  `zeroDurationProgressIsIgnored`.
+- [Low] Autoplay stopped at first unavailable next episode. Resolver now loops
+  through `nextEpisodes` until a playable matching/fallback stream resolves.
+- [Low] Added persistence privacy canary test
+  (`storedRowsDoNotContainStreamUrlOrHeaders`).
+
+## Guarantee table (Phase 4 additions)
+
+| Behavior | Guard |
+|---|---|
+| Favorite persistence/recreation/serialized async toggles | `LibraryRepositoryTest` (fake DAO) |
+| History/progress/continue-watching, near-end/zero-duration filtering, episode replacement | `LibraryRepositoryTest` |
+| Stored rows exclude stream URL/token/headers | `LibraryRepositoryTest` privacy canary |
+| Next-episode ordering and `bingeGroup` preference/fallback | `PlaybackSelectionTest`, `NextEpisodeSelectorTest` |
+| Player library recording, autoplay switch/disable/cancel, seeking-back completion reset | `PlayerViewModelTest` (fake engine) |
+| Room schema/table SQL matches entities | KSP generated schema compared with `MIGRATION_1_2` SQL |
+
+## Coverage / gaps (Phase 4)
+
+- JVM tests use fake DAO/engine; no instrumented Room migration execution and
+  no Android device for real restart/autoplay verification.
+- Account sync remains optional/deferred.
+- Autoplay loops through remaining episodes and falls back to first playable;
+  exhaustion/fetch failure silently stops (no dedicated error UI yet).

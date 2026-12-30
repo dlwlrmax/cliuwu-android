@@ -67,6 +67,7 @@ import com.cliuwu.app.data.formatTime
 import com.cliuwu.app.data.local.AppPreferences
 import com.cliuwu.app.data.local.ResumePositionStore
 import com.cliuwu.app.data.repository.CatalogRepository
+import com.cliuwu.app.data.repository.PlaybackLibrary
 import com.cliuwu.app.data.repository.PlaybackSelection
 import com.cliuwu.app.player.MpvPlayerEngine
 import com.cliuwu.app.ui.PlayerViewModel
@@ -82,6 +83,7 @@ fun PlayerScreen(
     catalog: CatalogRepository,
     preferences: AppPreferences,
     resumeStore: ResumePositionStore,
+    library: PlaybackLibrary,
     onBack: () -> Unit,
 ) {
     if (selection == null) {
@@ -116,10 +118,12 @@ fun PlayerScreen(
             catalog = catalog,
             preferences = preferences,
             resumeStore = resumeStore,
+            library = library,
             engineFactory = { MpvPlayerEngine(appContext) },
         ),
     )
 
+    val activeSelection by viewModel.activeSelection.collectAsStateWithLifecycle()
     val state by viewModel.engineState.collectAsStateWithLifecycle()
     val subtitleCount by viewModel.subtitleCount.collectAsStateWithLifecycle()
     val subtitleErrorCount by viewModel.subtitleErrorCount.collectAsStateWithLifecycle()
@@ -169,14 +173,14 @@ fun PlayerScreen(
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = selection.mediaTitle,
+                    text = activeSelection.mediaTitle,
                     style = MaterialTheme.typography.titleSmall,
                     color = Ivory,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = listOf(selection.episodeLabel, selection.stream.addonName)
+                    text = listOf(activeSelection.episodeLabel, activeSelection.stream.addonName)
                         .filter { it.isNotBlank() }
                         .joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
@@ -356,7 +360,7 @@ fun PlayerScreen(
             ) {
                 Column {
                     Text(
-                        text = selection.stream.displayTitle,
+                        text = activeSelection.stream.displayTitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = Muted,
                         maxLines = 1,

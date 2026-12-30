@@ -8,13 +8,17 @@ import com.cliuwu.app.data.addon.StreamBehaviorHints
 import com.cliuwu.app.data.addon.Subtitle
 import com.cliuwu.app.data.catalog.StreamOption
 import com.cliuwu.app.data.local.ResumePositionStore
+import com.cliuwu.app.data.repository.PlaybackEpisode
+import com.cliuwu.app.data.repository.PlaybackLibrary
 import com.cliuwu.app.data.repository.PlaybackSelection
+import com.cliuwu.app.data.repository.StreamOptionSupport
 import com.cliuwu.app.data.repository.SubtitleOption
 import com.cliuwu.app.data.repository.SubtitlesResult
 import com.cliuwu.app.player.EngineState
 import com.cliuwu.app.player.MpvOptions
 import com.cliuwu.app.player.PlayerEngine
 import com.cliuwu.app.player.SubtitleCommand
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -202,6 +206,166 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun autoplaySwitchesToNextEpisodeWhenCurrentEnds() {
+        val engine = FakeEngine()
+        val library = FakeLibrary()
+        val next = StreamOptionSupport.selection(
+            videoId = "tt1:1:2",
+            label = "S01E02",
+            stream = StreamOptionSupport.streamOption("https://next.test/video.mkv"),
+        )
+        var resolverArg: PlaybackSelection? = null
+        val initial = selection(emptyList()).copy(
+            nextEpisodes = listOf(PlaybackEpisode("tt1:1:2", "S01E02")),
+        )
+        val viewModel = createViewModel(
+            engine = engine,
+            library = library,
+            initialSelection = initial,
+            resolveNext = { current ->
+                resolverArg = current
+                next
+            },
+        )
+
+        engine.stateValue = EngineState(
+            ready = true,
+            paused = false,
+            positionSeconds = 600.0,
+            durationSeconds = 600.0,
+        )
+        engine.stateValue = engine.stateValue.copy(ended = true, paused = true)
+
+        assertEquals("tt1:1:2", viewModel.activeSelection.value.videoId)
+        assertEquals("https://next.test/video.mkv", engine.loadedUrl)
+        assertEquals(2, engine.loadCalls)
+        assertEquals("tt1:1:1", resolverArg?.videoId)
+        assertTrue(library.completed.contains("tt1:1:1"))
+
+        engine.stateValue = EngineState(
+            ready = true,
+            paused = false,
+            positionSeconds = 0.0,
+            durationSeconds = 600.0,
+        )
+        assertTrue(library.started.contains("tt1:1:2"))
+    }
+
+    @Test
+    fun autoplayDisabledKeepsEndedSelection() {
+        val engine = FakeEngine()
+        var resolverCalls = 0
+        val initial = selection(emptyList()).copy(
+            nextEpisodes = listOf(PlaybackEpisode("tt1:1:2", "S01E02")),
+        )
+        val viewModel = createViewModel(
+            engine = engine,
+            initialSelection = initial,
+            autoPlayNext = flowOf(false),
+            resolveNext = {
+                resolverCalls++
+                StreamOptionSupport.selection(videoId = "tt1:1:2", label = "S01E02")
+            },
+        )
+
+        engine.stateValue = EngineState(
+            ready = true,
+            paused = false,
+            positionSeconds = 600.0,
+            durationSeconds = 600.0,
+        )
+        engine.stateValue = engine.stateValue.copy(ended = true, paused = true)
+
+        assertEquals("tt1:1:1", viewModel.activeSelection.value.videoId)
+        assertEquals(1, engine.loadCalls)
+        assertEquals(0, resolverCalls)
+    }
+
+    @Test
+    fun playbackRecordsProgressAndCompletionInLibrary() {
+        val engine = FakeEngine()
+        val library = FakeLibrary()
+        val viewModel = createViewModel(engine = engine, library = library)
+
+        engine.stateValue = EngineState(
+            ready = true,
+            paused = false,
+            positionSeconds = 30.5,
+            durationSeconds = 600.0,
+        )
+        assertTrue(library.started.contains("tt1:1:1"))
+
+        engine.stateValue = engine.stateValue.copy(paused = true)
+        assertTrue(library.progress.any { it.first == "tt1:1:1" && it.second == 30_500L })
+
+        engine.stateValue = engine.stateValue.copy(paused = false)
+        engine.stateValue = engine.stateValue.copy(ended = true, paused = true)
+        assertTrue(library.completed.contains("tt1:1:1"))
+    }
+
+    @Test
+    fun replayCancelsInFlightAutoplay() {
+        val engine = FakeEngine()
+        val resolverResult = CompletableDeferred<PlaybackSelection?>()
+        val initial = selection(emptyList()).copy(
+            nextEpisodes = listOf(PlaybackEpisode("tt1:1:2", "S01E02")),
+        )
+        val viewModel = createViewModel(
+            engine = engine,
+            initialSelection = initial,
+            resolveNext = { resolverResult.await() },
+        )
+        engine.stateValue = EngineState(
+            ready = true,
+            paused = true,
+            positionSeconds = 600.0,
+            durationSeconds = 600.0,
+            ended = true,
+        )
+        assertEquals("tt1:1:1", viewModel.activeSelection.value.videoId)
+
+        viewModel.togglePlay()
+        resolverResult.complete(
+            StreamOptionSupport.selection(videoId = "tt1:1:2", label = "S01E02"),
+        )
+
+        assertEquals("tt1:1:1", viewModel.activeSelection.value.videoId)
+        assertEquals(2, engine.loadCalls)
+    }
+
+    @Test
+    fun seekingBackAfterNearEndSaveResetsCompletionMarker() {
+        val engine = FakeEngine()
+        val library = FakeLibrary()
+        val viewModel = createViewModel(engine = engine, library = library)
+
+        engine.stateValue = EngineState(
+            ready = true,
+            paused = false,
+            positionSeconds = 580.0,
+            durationSeconds = 600.0,
+        )
+        engine.stateValue = engine.stateValue.copy(paused = true)
+        assertEquals(listOf("tt1:1:1"), library.completed)
+
+        engine.stateValue = EngineState(
+            ready = true,
+            paused = false,
+            positionSeconds = 50.0,
+            durationSeconds = 600.0,
+        )
+        engine.stateValue = engine.stateValue.copy(paused = true)
+        assertTrue(library.progress.any { it.first == "tt1:1:1" && it.second == 50_000L })
+
+        engine.stateValue = engine.stateValue.copy(
+            paused = true,
+            ended = true,
+            positionSeconds = 600.0,
+        )
+        assertEquals(listOf("tt1:1:1", "tt1:1:1"), library.completed)
+    }
+
+    @Test
     fun replayClearsStartPositionAndReloadsUrl() {
         val engine = FakeEngine()
         val store = FakeResumeStore(initialPositionMs = 120_000L)
@@ -226,8 +390,12 @@ class PlayerViewModelTest {
         store: FakeResumeStore = FakeResumeStore(),
         subtitles: List<SubtitleOption>? = listOf(subtitleOption("https://sub/en.srt", "eng", "English")),
         embeddedSubtitles: List<SubtitleOption> = emptyList(),
+        initialSelection: PlaybackSelection = selection(embeddedSubtitles),
+        library: PlaybackLibrary = PlaybackLibrary.NoOp,
+        autoPlayNext: Flow<Boolean> = flowOf(true),
+        resolveNext: suspend (PlaybackSelection) -> PlaybackSelection? = { null },
     ): PlayerViewModel = PlayerViewModel(
-        selection = selection(embeddedSubtitles),
+        selection = initialSelection,
         fetchSubtitlesFor = {
             if (subtitles == null) error("subtitle source failed")
             SubtitlesResult(subtitles, emptyList())
@@ -235,6 +403,9 @@ class PlayerViewModelTest {
         subtitleLanguage = flowOf("vie"),
         resumeStore = store,
         engine = engine,
+        library = library,
+        autoPlayNext = autoPlayNext,
+        resolveNextSelection = resolveNext,
     )
 
     private fun selection(embeddedSubtitles: List<SubtitleOption>) = PlaybackSelection(
@@ -288,6 +459,12 @@ class PlayerViewModelTest {
             loadedUrl = url
             loadedOptions = options
             loadedSlang = slang
+            stateValue = EngineState(
+                ready = false,
+                paused = true,
+                positionSeconds = options.startSeconds ?: 0.0,
+                buffering = true,
+            )
         }
 
         override fun setSubtitles(commands: List<SubtitleCommand>) {
@@ -311,6 +488,24 @@ class PlayerViewModelTest {
 
         override fun release() {
             releaseCalls++
+        }
+    }
+
+    private class FakeLibrary : PlaybackLibrary {
+        val started = mutableListOf<String>()
+        val progress = mutableListOf<Pair<String, Long>>()
+        val completed = mutableListOf<String>()
+
+        override fun recordStarted(selection: PlaybackSelection, durationMs: Long) {
+            started += selection.videoId
+        }
+
+        override fun recordProgress(selection: PlaybackSelection, positionMs: Long, durationMs: Long) {
+            progress += selection.videoId to positionMs
+        }
+
+        override fun recordCompleted(selection: PlaybackSelection, durationMs: Long) {
+            completed += selection.videoId
         }
     }
 

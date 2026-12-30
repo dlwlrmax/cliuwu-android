@@ -55,7 +55,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,8 +75,10 @@ import com.cliuwu.app.data.catalog.defaultVideoId
 import com.cliuwu.app.data.catalog.toMediaItem
 import com.cliuwu.app.data.local.AppPreferences
 import com.cliuwu.app.data.repository.CatalogRepository
+import com.cliuwu.app.data.repository.LibraryRepository
 import com.cliuwu.app.data.repository.MediaDetail
 import com.cliuwu.app.data.repository.PlaybackSelection
+import com.cliuwu.app.data.repository.nextEpisodesAfter
 import com.cliuwu.app.data.repository.StreamsResult
 import com.cliuwu.app.data.repository.SubtitleOption
 import com.cliuwu.app.ui.components.ArtBackdrop
@@ -109,14 +110,19 @@ fun DetailScreen(
     mediaId: String,
     catalog: CatalogRepository,
     preferences: AppPreferences,
+    library: LibraryRepository,
+    requestedVideoId: String? = null,
     onBack: () -> Unit,
     onPlay: (PlaybackSelection) -> Unit,
 ) {
+    val favoriteFlow = remember(mediaId, type, library) {
+        library.observeIsFavorite(mediaId, type)
+    }
+    val favorite by favoriteFlow.collectAsStateWithLifecycle(initialValue = false)
     var detail by remember { mutableStateOf<MediaDetail?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
-    var favorite by rememberSaveable { mutableStateOf(false) }
     var pickerTarget by remember { mutableStateOf<PickerTarget?>(null) }
 
     LaunchedEffect(type, mediaId, reloadKey) {
@@ -168,7 +174,9 @@ fun DetailScreen(
 
     val media = remember(loaded) { loaded.meta.toMediaItem() }
     val episodes = media.episodes
-    val defaultVideoId = remember(loaded) { loaded.meta.defaultVideoId() }
+    val defaultVideoId = remember(loaded, requestedVideoId) {
+        requestedVideoId?.takeIf { it.isNotBlank() } ?: loaded.meta.defaultVideoId()
+    }
     val defaultEpisode = episodes.firstOrNull { it.videoId == defaultVideoId } ?: episodes.firstOrNull()
     val defaultTarget = remember(media, defaultEpisode, defaultVideoId) {
         if (defaultEpisode != null) {
@@ -186,7 +194,7 @@ fun DetailScreen(
         favorite = favorite,
         defaultVideoId = defaultVideoId,
         onBack = onBack,
-        onToggleFavorite = { favorite = !favorite },
+        onToggleFavorite = { library.toggleFavoriteAsync(media) },
         onPlayDefault = { pickerTarget = defaultTarget },
         onEpisodeClick = { episode -> pickerTarget = PickerTarget(episode.videoId, episodeLabel(episode)) },
     )
@@ -209,11 +217,13 @@ fun DetailScreen(
                         episodeLabel = target.label,
                         artStyle = media.style,
                         backdropUrl = media.backdropUrl,
+                        posterUrl = media.posterUrl,
                         videoId = target.videoId,
                         stream = option,
                         subtitles = option.stream.subtitles.map { subtitle ->
                             SubtitleOption(option.addonName, subtitle)
                         },
+                        nextEpisodes = nextEpisodesAfter(media.episodes, target.videoId),
                     ),
                 )
             },

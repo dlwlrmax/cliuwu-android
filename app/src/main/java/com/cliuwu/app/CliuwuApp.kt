@@ -75,6 +75,11 @@ fun CliuwuApp(container: AppContainer) {
     val openDetail: (type: String, id: String) -> Unit = { type, id ->
         navController.navigate("detail/${Uri.encode(type)}/${Uri.encode(id)}")
     }
+    val openVideo: (type: String, id: String, videoId: String) -> Unit = { type, id, videoId ->
+        navController.navigate(
+            "detail/${Uri.encode(type)}/${Uri.encode(id)}?videoId=${Uri.encode(videoId)}",
+        )
+    }
 
     Scaffold(
         containerColor = Ink,
@@ -99,7 +104,9 @@ fun CliuwuApp(container: AppContainer) {
                 HomeScreen(
                     catalog = container.catalogRepository,
                     addonRepository = container.addonRepository,
+                    library = container.libraryRepository,
                     onOpenDetail = openDetail,
+                    onOpenVideo = openVideo,
                     onOpenAddons = { navigateTopLevel("addons") },
                 )
             }
@@ -112,25 +119,37 @@ fun CliuwuApp(container: AppContainer) {
                 )
             }
             composable("library") {
-                LibraryScreen()
+                LibraryScreen(
+                    library = container.libraryRepository,
+                    onOpenDetail = openDetail,
+                    onOpenVideo = openVideo,
+                )
             }
             composable("addons") {
                 AddonsScreen(repository = container.addonRepository)
             }
             composable(
-                route = "detail/{type}/{mediaId}",
+                route = "detail/{type}/{mediaId}?videoId={videoId}",
                 arguments = listOf(
                     navArgument("type") { type = NavType.StringType },
                     navArgument("mediaId") { type = NavType.StringType },
+                    navArgument("videoId") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
                 ),
             ) { entry ->
                 val type = entry.arguments?.getString("type").orEmpty()
                 val mediaId = entry.arguments?.getString("mediaId").orEmpty()
+                val requestedVideoId = entry.arguments?.getString("videoId")
                 DetailScreen(
                     type = type,
                     mediaId = mediaId,
+                    requestedVideoId = requestedVideoId,
                     catalog = container.catalogRepository,
                     preferences = container.preferences,
+                    library = container.libraryRepository,
                     onBack = { navController.popBackStack() },
                     onPlay = { selection ->
                         playbackViewModel.selection = selection
@@ -144,6 +163,7 @@ fun CliuwuApp(container: AppContainer) {
                     catalog = container.catalogRepository,
                     preferences = container.preferences,
                     resumeStore = container.resumeStore,
+                    library = container.libraryRepository,
                     onBack = { navController.popBackStack() },
                 )
             }

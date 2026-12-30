@@ -100,10 +100,19 @@ Room, DataStore, coroutines/Flow, Coil 3 images. Tests: JUnit + MockWebServer.
   1080p playback + resume + rotation still need on-device verification (no adb
   device in environment yet). PiP/foreground intentionally deferred.
 
-### Phase 4 — Library + autoplay
-- Room bảng history/favorites/progress; continue watching thật; autoplay tập kế;
-  bingeGroup; account sync optional.
-- **Exit:** dữ liệu sống qua restart; tự động chuyển tập.
+### Phase 4 — Library + autoplay (code + JVM checks done; device pending)
+- Room v2 (`favorite_media`, `watch_progress`, `watch_history`) with explicit
+  `MIGRATION_1_2` preserving addons; repository stores only metadata/progress,
+  never stream URLs/headers/subtitle URLs.
+- Real Thư viện tabs (Tiếp tục/Yêu thích/Lịch sử/Tải về), favorite toggle on
+  detail, continue-watching rail on home, resume/progress recording, autoplay
+  next episode selecting matching `bingeGroup` first then first playable.
+- Checked: unit tests, lint, debug APK build; evidence in
+  `docs/TDD_EVIDENCE.md`.
+- **Exit:** 122 JVM tests pass, lint 0 errors, debug APK built. Persistence
+  across restart/autoplay are covered with repository/view-model fakes; real
+  Room migration execution and on-device autoplay still need verification (no
+  adb device). Account sync remains optional/deferred.
 
 ### Phase 5 — Polish + Android TV
 - D-pad focus, TV navigation rail, lỗi/empty/loading, lint, release signing, docs.

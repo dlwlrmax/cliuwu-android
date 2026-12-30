@@ -48,6 +48,7 @@ import com.cliuwu.app.data.repository.AddonRepository
 import com.cliuwu.app.data.repository.InstalledAddon
 import com.cliuwu.app.data.repository.CatalogRepository
 import com.cliuwu.app.data.repository.CatalogRow
+import com.cliuwu.app.data.repository.LibraryRepository
 import com.cliuwu.app.ui.components.ArtBackdrop
 import com.cliuwu.app.ui.components.BrandHeader
 import com.cliuwu.app.ui.components.EmptyHint
@@ -65,10 +66,16 @@ import kotlinx.coroutines.CancellationException
 fun HomeScreen(
     catalog: CatalogRepository,
     addonRepository: AddonRepository,
+    library: LibraryRepository,
     onOpenDetail: (type: String, id: String) -> Unit,
+    onOpenVideo: (type: String, id: String, videoId: String) -> Unit = { type, id, _ ->
+        onOpenDetail(type, id)
+    },
     onOpenAddons: () -> Unit,
     onProfileClick: () -> Unit = {},
 ) {
+    val continueWatching by remember(library) { library.observeContinueWatching() }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
     val addonsFlow = remember(addonRepository) { addonRepository.observeAddons() }
     val addons by addonsFlow.collectAsStateWithLifecycle<List<InstalledAddon>?>(initialValue = null)
     val addonList = addons.orEmpty()
@@ -115,6 +122,29 @@ fun HomeScreen(
         contentPadding = PaddingValues(bottom = 28.dp),
     ) {
         item { BrandHeader(onProfileClick = onProfileClick) }
+
+        if (continueWatching.isNotEmpty()) {
+            item(key = "continue-header") {
+                SectionHeader(
+                    title = "Tiếp tục xem",
+                    actionLabel = null,
+                )
+            }
+            item(key = "continue-row") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(continueWatching, key = { it.videoId }) { item ->
+                        PosterCard(
+                            media = item.toMediaItem(),
+                            onClick = { onOpenVideo(item.mediaType, item.mediaId, item.videoId) },
+                            modifier = Modifier.width(116.dp),
+                        )
+                    }
+                }
+            }
+        }
 
         if (addonList.isEmpty() && !loading) {
             item {
