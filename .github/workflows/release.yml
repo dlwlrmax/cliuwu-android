@@ -23,11 +23,13 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
-
       - name: Install Android SDK packages
         run: |
           set -euo pipefail
+          if ! command -v sdkmanager >/dev/null; then
+            echo "sdkmanager not found on runner" >&2
+            exit 1
+          fi
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" >/dev/null
 
