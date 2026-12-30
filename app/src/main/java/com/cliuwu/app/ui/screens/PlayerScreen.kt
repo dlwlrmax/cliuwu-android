@@ -7,8 +7,10 @@ import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.database.ContentObserver
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.SurfaceHolder
 import android.util.Log
@@ -16,6 +18,8 @@ import android.view.KeyEvent
 import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -53,6 +57,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -60,6 +65,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -73,6 +79,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -103,6 +110,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.cliuwu.app.player.MpvCustomizationStore
 import com.cliuwu.app.data.formatTime
 import com.cliuwu.app.data.local.AppPreferences
 import com.cliuwu.app.data.local.ResumePositionStore
@@ -121,6 +129,10 @@ import com.cliuwu.app.ui.theme.Ink
 import com.cliuwu.app.ui.theme.Ivory
 import com.cliuwu.app.ui.theme.Muted
 import com.cliuwu.app.ui.theme.Tungsten
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -182,7 +194,30 @@ fun PlayerScreen(
     val view = LocalView.current
     val activity = findActivity(view.context)
     var fullscreen by rememberSaveable { mutableStateOf(false) }
-    var openSheet by remember { mutableStateOf<PlayerSheet?>(null) }
+    var openSheet by rememberSaveable { mutableStateOf<PlayerSheet?>(null) }
+    var pendingMpvImport by remember { mutableStateOf<Pair<ConfigImportKind, Uri>?>(null) }
+    var mpvPickerError by remember { mutableStateOf<String?>(null) }
+    val mpvScriptPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) pendingMpvImport = ConfigImportKind.SCRIPT to uri
+    }
+    val mpvShaderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) pendingMpvImport = ConfigImportKind.SHADER to uri
+    }
+    val launchMpvPicker: (ConfigImportKind) -> Unit = { kind ->
+        runCatching {
+            if (kind == ConfigImportKind.SCRIPT) {
+                mpvScriptPicker.launch(arrayOf("*/*"))
+            } else {
+                mpvShaderPicker.launch(arrayOf("*/*"))
+            }
+        }.onFailure {
+            mpvPickerError = "Thiết bị không có trình chọn tệp"
+        }
+    }
     LaunchedEffect(activity, fullscreen) {
         activity?.requestedOrientation = if (fullscreen) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -664,10 +699,20 @@ fun PlayerScreen(
                     onAudio = { openSheet = PlayerSheet.AUDIO },
                     onSpeed = { openSheet = PlayerSheet.SPEED },
                     onVolume = { openSheet = PlayerSheet.VOLUME },
+                    onMpvConfig = { openSheet = PlayerSheet.MPV_CONFIG },
                     onDismiss = { openSheet = null },
                 )
                 PlayerSheet.VOLUME -> VolumeSheet(
                     context = context,
+                    onDismiss = { openSheet = null },
+                )
+                PlayerSheet.MPV_CONFIG -> MpvConfigSheet(
+                    context = context,
+                    pendingImport = pendingMpvImport,
+                    onImportHandled = { pendingMpvImport = null },
+                    pickerError = mpvPickerError,
+                    onPickerErrorHandled = { mpvPickerError = null },
+                    onPickImport = launchMpvPicker,
                     onDismiss = { openSheet = null },
                 )
             }
@@ -675,7 +720,7 @@ fun PlayerScreen(
     }
 }
 
-private enum class PlayerSheet { SUBTITLES, AUDIO, SPEED, SETTINGS, VOLUME }
+private enum class PlayerSheet { SUBTITLES, AUDIO, SPEED, SETTINGS, VOLUME, MPV_CONFIG }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -771,6 +816,7 @@ private fun PlayerMenuSheet(
     onAudio: () -> Unit,
     onSpeed: () -> Unit,
     onVolume: () -> Unit,
+    onMpvConfig: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -800,8 +846,351 @@ private fun PlayerMenuSheet(
             SheetAction(label = "Âm thanh", selected = false, onClick = onAudio)
             SheetAction(label = "Tốc độ phát", selected = false, onClick = onSpeed)
             SheetAction(label = "Âm lượng", selected = false, onClick = onVolume)
+            SheetAction(label = "Cấu hình mpv", selected = false, onClick = onMpvConfig)
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MpvConfigSheet(
+    context: Context,
+    pendingImport: Pair<ConfigImportKind, Uri>?,
+    onImportHandled: () -> Unit,
+    pickerError: String?,
+    onPickerErrorHandled: () -> Unit,
+    onPickImport: (ConfigImportKind) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val appContext = context.applicationContext
+    val store = remember(appContext) { MpvCustomizationStore(appContext.filesDir) }
+    val scope = rememberCoroutineScope()
+    var mpvConf by remember { mutableStateOf("") }
+    var inputConf by remember { mutableStateOf("") }
+    var scripts by remember(store) { mutableStateOf<List<String>>(emptyList()) }
+    var shaders by remember(store) { mutableStateOf<List<String>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var confirmKind by rememberSaveable { mutableStateOf<ConfigImportKind?>(null) }
+
+    LaunchedEffect(store) {
+        try {
+            val data = withContext(Dispatchers.IO) {
+                MpvConfigSheetData(
+                    mpvConf = store.readMpvConf(),
+                    inputConf = store.readInputConf(),
+                    scripts = store.listScripts(),
+                    shaders = store.listShaders(),
+                )
+            }
+            scripts = data.scripts
+            shaders = data.shaders
+            if (!loaded) {
+                mpvConf = data.mpvConf
+                inputConf = data.inputConf
+                loaded = true
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            status = error.message ?: "Không đọc được cấu hình mpv"
+        }
+    }
+
+    fun refreshFiles(kind: ConfigImportKind) {
+        scope.launch {
+            try {
+                val (newScripts, newShaders) = withContext(Dispatchers.IO) {
+                    store.listScripts() to store.listShaders()
+                }
+                scripts = newScripts
+                shaders = newShaders
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                status = error.message ?: "Không đọc được danh sách tệp"
+            }
+        }
+    }
+
+    fun importUri(kind: ConfigImportKind, uri: Uri) {
+        scope.launch {
+            try {
+                val imported = withContext(Dispatchers.IO) {
+                    val name = documentName(appContext, uri)
+                    val stream = appContext.contentResolver.openInputStream(uri)
+                        ?: error("Không đọc được tệp")
+                    stream.use { input ->
+                        when (kind) {
+                            ConfigImportKind.SCRIPT -> store.importScript(name, input).name
+                            ConfigImportKind.SHADER -> store.importShader(name, input).name
+                        }
+                    }
+                }
+                val (newScripts, newShaders) = withContext(Dispatchers.IO) {
+                    store.listScripts() to store.listShaders()
+                }
+                scripts = newScripts
+                shaders = newShaders
+                status = when (kind) {
+                    ConfigImportKind.SCRIPT -> "Đã nhập script: $imported"
+                    ConfigImportKind.SHADER -> "Đã nhập shader: $imported"
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                status = error.message ?: "Không nhập được tệp"
+            }
+        }
+    }
+
+    LaunchedEffect(pendingImport) {
+        val request = pendingImport ?: return@LaunchedEffect
+        onImportHandled()
+        importUri(request.first, request.second)
+    }
+    LaunchedEffect(pickerError) {
+        val message = pickerError ?: return@LaunchedEffect
+        status = message
+        onPickerErrorHandled()
+    }
+
+    confirmKind?.let { kind ->
+        AlertDialog(
+            onDismissRequest = { confirmKind = null },
+            title = { Text("Chỉ nhập tệp tin cậy") },
+            text = {
+                Text(
+                    when (kind) {
+                        ConfigImportKind.SCRIPT ->
+                            "Script Lua chạy mã trong ứng dụng và có thể đọc dữ liệu ứng dụng. Chỉ nhập script từ nguồn bạn tin cậy."
+                        ConfigImportKind.SHADER ->
+                            "Shader GLSL được nạp trực tiếp vào libmpv. Chỉ nhập shader từ nguồn bạn tin cậy."
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmKind = null
+                        onPickImport(kind)
+                    },
+                ) { Text("Tiếp tục") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmKind = null }) { Text("Huỷ") }
+            },
+        )
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = Ivory,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SheetTitle(title = "Cấu hình mpv", onDismiss = onDismiss)
+            Text(
+                text = "Tuỳ chọn mpv được lưu trong ứng dụng và áp dụng khi mở lại trình phát.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+            )
+            OutlinedTextField(
+                value = mpvConf,
+                onValueChange = { mpvConf = it },
+                enabled = loaded,
+                label = { Text("mpv.conf") },
+                placeholder = { Text("Ví dụ: cache=yes\nhwdec=auto-safe") },
+                minLines = 3,
+                maxLines = 6,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = inputConf,
+                onValueChange = { inputConf = it },
+                enabled = loaded,
+                label = { Text("input.conf") },
+                placeholder = { Text("Phím tắt mpv (tuỳ chọn)") },
+                minLines = 2,
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = "Cảnh báo: input.conf và script Lua có thể chạy lệnh trong ứng dụng; chỉ dùng tệp từ nguồn tin cậy.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Tungsten,
+            )
+            Button(
+                enabled = loaded,
+                onClick = {
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                store.writeConfigs(mpvConf, inputConf)
+                            }
+                            status = "Đã lưu cấu hình mpv"
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (error: Exception) {
+                            status = error.message ?: "Không lưu được cấu hình"
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().focusRing(RoundedCornerShape(12.dp)),
+            ) {
+                Text("Lưu cấu hình")
+            }
+
+            ConfigFileSection(
+                title = "Script Lua (.lua)",
+                files = scripts,
+                importLabel = "Nhập .lua",
+                onImport = { confirmKind = ConfigImportKind.SCRIPT },
+                onDelete = { name ->
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { store.deleteScript(name) }
+                            val newScripts = withContext(Dispatchers.IO) { store.listScripts() }
+                            scripts = newScripts
+                            status = "Đã xoá script: $name"
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (error: Exception) {
+                            status = error.message ?: "Không xoá được script"
+                        }
+                    }
+                },
+            )
+            ConfigFileSection(
+                title = "Shader GLSL (.glsl)",
+                files = shaders,
+                importLabel = "Nhập .glsl",
+                onImport = { confirmKind = ConfigImportKind.SHADER },
+                onDelete = { name ->
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { store.deleteShader(name) }
+                            val newShaders = withContext(Dispatchers.IO) { store.listShaders() }
+                            shaders = newShaders
+                            status = "Đã xoá shader: $name"
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (error: Exception) {
+                            status = error.message ?: "Không xoá được shader"
+                        }
+                    }
+                },
+            )
+
+            status?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Tungsten,
+                )
+            }
+        }
+    }
+}
+
+private enum class ConfigImportKind { SCRIPT, SHADER }
+
+private data class MpvConfigSheetData(
+    val mpvConf: String,
+    val inputConf: String,
+    val scripts: List<String>,
+    val shaders: List<String>,
+)
+
+@Composable
+private fun ConfigFileSection(
+    title: String,
+    files: List<String>,
+    importLabel: String,
+    onImport: () -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = Ivory,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onImport,
+                modifier = Modifier.focusRing(RoundedCornerShape(12.dp)),
+            ) {
+                Text(importLabel)
+            }
+        }
+        if (files.isEmpty()) {
+            Text(
+                text = "Chưa có tệp nào.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+            )
+        } else {
+            files.forEach { name ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Ivory,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = { onDelete(name) },
+                        modifier = Modifier.focusRing(RoundedCornerShape(12.dp)),
+                    ) {
+                        Text("Xoá")
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun documentName(context: Context, uri: Uri): String {
+    var name: String? = null
+    val cursor = context.contentResolver.query(
+        uri,
+        arrayOf(OpenableColumns.DISPLAY_NAME),
+        null,
+        null,
+        null,
+    )
+    if (cursor != null) {
+        try {
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) name = cursor.getString(index)
+            }
+        } finally {
+            cursor.close()
+        }
+    }
+    return name?.takeIf { it.isNotBlank() }
+        ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+        ?: "custom"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

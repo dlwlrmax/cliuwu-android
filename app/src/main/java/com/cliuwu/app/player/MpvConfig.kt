@@ -116,6 +116,12 @@ object MpvConfig {
     fun secondsOptionValue(milliseconds: Long): String =
         String.format(Locale.US, "%.3f", milliseconds.coerceAtLeast(0L) / 1000.0)
 
+    fun forcedOptions(caBundlePath: String): List<Pair<String, String>> = listOf(
+        "tls-ca-file" to caBundlePath,
+        "tls-verify" to "yes",
+        "force-window" to "no",
+    )
+
     fun tlsCaFile(filesDir: File): String =
         File(filesDir, "cacert.pem").absolutePath
 

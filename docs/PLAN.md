@@ -336,3 +336,42 @@ ANDROID_SERIAL=GYZSKNJJTCUWEUPJ ./gradlew :app:connectedDebugAndroidTest --conso
   subtitle prefetch. Oracle follow-up kept the subtitle `Deferred` in the map
   until `await()` completes so retry/release can still cancel it. Full suite:
   194 JVM tests pass; emulator connected tests 5/5; lint 0 errors / 20 warnings.
+
+
+## mpv customization and further optimization (implemented)
+
+- `MpvCustomizationStore` manages `filesDir/mpv` (same config dir passed to
+  libmpv): `mpv.conf` / `input.conf` editors, SAF import/delete for up to 16
+  `.lua` scripts and 8 `.glsl` shaders, 512 KB per file / 128 KB config caps,
+  canonical-path checks rejecting symlinks/outside files, sanitized names, and
+  atomic writes.
+- `MpvPlayerEngine` applies discovered config/input/scripts/shaders with
+  `load-config-file`, `load-input-conf`, `load-script`, and
+  `change-list glsl-shaders append`; app-critical `tls-ca-file` and
+  `force-window=no` are re-applied after user config so broken config cannot
+  disable TLS or create windows before the Surface exists. Failures are logged.
+- Player menu opens an in-app mpv config sheet (edit/save configs, import/list/
+  delete scripts and shaders; applies on next player open).
+- `CatalogRepository` runs addon catalog, browse, search, stream, and subtitle
+  fetches concurrently with `coroutineScope`/`async`, preserving addon order
+  and error aggregation; `fetchMeta` remains sequential fallback. OkHttp disk
+  cache deliberately omitted because addon/stream URLs carry private tokens.
+- `gradle.properties` enables `org.gradle.parallel=true` and
+  `org.gradle.caching=true`.
+- Settings screen from Home avatar: preferred subtitle language, auto-play-next
+  switch, addon shortcut, update card, and version info (`SettingsOptions` +
+  `SettingsScreen`).
+- Oracle hardening: re-apply `tls-verify=yes` after custom config; explicit
+  Lua/input trust warning + import confirmation dialog; canonical managed-dir
+  validation rejecting symlinked `mpv`/`scripts`/`shaders` dirs and store
+  traversal; guarded SAF launcher and background IO for editor/import/delete;
+  `browse(limit)` consumes deferreds in order and cancels remaining requests
+  once limit is reached; forced option failures fail engine init; sheet/SAF
+  state restored across recreation; config writes validate both payloads before
+  writing; Settings navigation uses `launchSingleTop`.
+- Verification: final JVM/connected results in TDD evidence; emulator API 34
+  connected tests include custom `mpv.conf` `speed=1.25` with `tls-verify=no`
+  attempted override.
+- Remaining optimization opportunities: high-frequency `time-pos` state split
+  from player controls; avoid duplicate DataStore+Room progress writes; cache
+  public-only manifests/catalog responses; Detail/preload artwork prefetch.

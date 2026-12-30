@@ -14,7 +14,10 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -34,7 +37,7 @@ class CatalogRepositoryTest {
 
     private lateinit var server: MockWebServer
     private val client = AddonClient(OkHttpClient())
-    private val requestedPaths = mutableListOf<String>()
+    private val requestedPaths = CopyOnWriteArrayList<String>()
 
     @Before
     fun setUp() {
@@ -854,5 +857,49 @@ class CatalogRepositoryTest {
         assertTrue(result.streams.isEmpty())
         assertTrue(result.errors.isEmpty())
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun homeRowsFetchesAddonCatalogsConcurrentlyAndKeepsOrder() = runBlocking {
+        val addons = listOf(
+            install(
+                id = "a",
+                name = "A",
+                path = "/a",
+                catalogs = listOf(CatalogDef(type = "movie", id = "top", name = "Popular")),
+            ),
+            install(
+                id = "b",
+                name = "B",
+                path = "/b",
+                position = 1,
+                catalogs = listOf(CatalogDef(type = "movie", id = "top", name = "Popular")),
+            ),
+        )
+        val secondStarted = CountDownLatch(1)
+        val firstSawSecond = AtomicBoolean(false)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                when (request.path) {
+                    "/a/catalog/movie/top.json" -> {
+                        firstSawSecond.set(secondStarted.await(2, TimeUnit.SECONDS))
+                        ok(catalogJson(metaJson("tt1", "Movie A")))
+                    }
+                    "/b/catalog/movie/top.json" -> {
+                        secondStarted.countDown()
+                        ok(catalogJson(metaJson("tt2", "Movie B")))
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+        }
+        val repository = CatalogRepository(client) { addons }
+
+        val rows = repository.homeRows(maxRows = 4)
+
+        assertTrue("addon requests should overlap", firstSawSecond.get())
+        assertEquals(
+            listOf("tt1", "tt2"),
+            rows.map { it.items.single().id },
+        )
     }
 }

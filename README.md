@@ -35,6 +35,13 @@ Personal project. Android TV layout/D-pad support, release signing, and GitHub s
 - Player controls: audio/subtitle track pickers, playback speed 0.5×–2×,
   seek ±10s + slider, volume sheet, fullscreen/immersive orientation toggle,
   manual next episode, and settings sheet; D-pad/media-key focus behavior
+- mpv customization: in-app editor for `mpv.conf` / `input.conf`, SAF import
+  and delete for `.lua` scripts and `.glsl` shaders (size/count/symlink guards,
+  explicit trusted-file warning/confirmation); config loads on next player open
+  while app-critical `tls-ca-file`/`tls-verify=yes`/`force-window=no` are
+  re-enforced
+- Settings screen (avatar tap on Home): preferred subtitle language,
+  autoplay-next toggle, addon manager shortcut, app update card, and version info
 - Playback preloading: while an episode plays, the next episode's stream and
   subtitle list are prefetched in memory (bounded cache), so manual next and
   autoplay can switch instantly without duplicate network requests
@@ -48,6 +55,9 @@ Personal project. Android TV layout/D-pad support, release signing, and GitHub s
 - Release optimization: R8 minification + resource shrinking shrink the arm64
   APK from ~37 MB to ~25 MB; mapping file uploaded as a retained CI artifact;
   libmpv teardown runs on a serialized background thread to avoid Back-key ANRs
+- Network/build performance: addon catalog, browse, search, stream, and
+  subtitle requests run in parallel while preserving addon order; Gradle
+  parallel execution and build cache are enabled
 - Privacy: backup excludes Room DB (debrid URLs carry tokens); stream URLs,
   headers, and subtitle URLs are never persisted
 - Not implemented: torrent/engine (`infoHash`/nzb), account sync, downloads tab,
@@ -74,10 +84,11 @@ APKs are published from version tags (`vX.Y.Z`) via GitHub Actions.
 
 ## Future improvements
 
-1. Parallelize catalog/stream addon requests and cache catalog/subtitle responses
+1. Cache only non-token public manifests/catalog responses (do not disk-cache
+   token-bearing addon/stream URLs)
 2. Prefetch default-episode stream lists on Detail and preload adjacent artwork
 3. Split high-frequency player position state from control UI recomposition
-4. Automated Compose UI tests for sheets, focus, and fullscreen lifecycle
+4. Automated Compose UI tests for sheets, focus, mpv config editor, and fullscreen lifecycle
 
 ## GitHub self-update
 

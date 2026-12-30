@@ -47,6 +47,7 @@ import com.cliuwu.app.ui.screens.HomeScreen
 import com.cliuwu.app.ui.screens.LibraryScreen
 import com.cliuwu.app.ui.PlaybackViewModel
 import com.cliuwu.app.ui.screens.PlayerScreen
+import com.cliuwu.app.ui.screens.SettingsScreen
 import com.cliuwu.app.ui.NavigationLayout
 import com.cliuwu.app.ui.navigationLayout
 import com.cliuwu.app.ui.theme.Ink
@@ -140,6 +141,9 @@ fun CliuwuApp(container: AppContainer) {
                     onOpenDetail = openDetail,
                     onOpenVideo = openVideo,
                     onOpenAddons = { navigateTopLevel("addons") },
+                    onProfileClick = {
+                navController.navigate("settings") { launchSingleTop = true }
+            },
                 )
             }
             composable("discover") {
@@ -161,6 +165,14 @@ fun CliuwuApp(container: AppContainer) {
                 AddonsScreen(
                     repository = container.addonRepository,
                     updater = container.appUpdater,
+                )
+            }
+            composable("settings") {
+                SettingsScreen(
+                    preferences = container.preferences,
+                    updater = container.appUpdater,
+                    onBack = { navController.popBackStack() },
+                    onOpenAddons = { navigateTopLevel("addons") },
                 )
             }
             composable(

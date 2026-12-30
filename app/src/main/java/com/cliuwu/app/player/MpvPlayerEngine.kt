@@ -22,12 +22,13 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow(EngineState())
     override val state: StateFlow<EngineState> = _state.asStateFlow()
+    private val appFilesDir = context.applicationContext.filesDir
+    private val caFile = File(MpvConfig.tlsCaFile(appFilesDir))
 
     private val mpv: MPV? = try {
         val appContext = context.applicationContext
         // libmpv does not use Android's CA store and the library does not
         // extract its packaged cacert.pem before creating MPV.
-        val caFile = File(MpvConfig.tlsCaFile(appContext.filesDir))
         val copied = MpvConfig.ensureCaBundle(
             openAsset = { appContext.assets.open("cacert.pem") },
             targetFile = caFile,
@@ -37,6 +38,23 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
         try {
             if (player.setOptionString("tls-ca-file", caFile.absolutePath) < 0) {
                 error("tls-ca-file rejected")
+            }
+            player.setOptionString("hwdec", "auto")
+            player.setOptionString("sub-auto", "no")
+            player.setOptionString("force-window", "no")
+            val customizationFailures = MpvCustomization.loadInto(player, appFilesDir)
+            if (customizationFailures.isNotEmpty()) {
+                Log.w(
+                    TAG,
+                    "mpv custom config commands failed: ${customizationFailures.joinToString()}",
+                )
+            }
+            // Keep app-critical options after user config so bad config cannot
+            // disable TLS verification or create a window before the Surface exists.
+            for ((name, value) in MpvConfig.forcedOptions(caFile.absolutePath)) {
+                if (player.setOptionString(name, value) < 0) {
+                    error("mpv option rejected: $name")
+                }
             }
             player
         } catch (failure: Throwable) {
@@ -70,12 +88,14 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
         val slang: String?,
     )
 
+    internal fun getPropertyForTest(property: String): Any? = when (property) {
+        "tls-verify" -> mpv?.getPropertyBoolean(property)
+        "force-window" -> mpv?.getPropertyString(property)
+        else -> null
+    }
+
     init {
         mpv?.let { player ->
-            player.setOptionString("hwdec", "auto")
-            player.setOptionString("sub-auto", "no")
-            player.setOptionString("force-window", "no")
-
             scope.launch {
                 player.propFlow<Double>("time-pos", 0.0).collect { value ->
                     val position = value.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0

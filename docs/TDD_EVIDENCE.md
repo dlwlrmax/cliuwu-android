@@ -957,3 +957,65 @@ pending.
   it by design. No persisted stream URLs/tokens.
 - Detail-screen stream list and artwork prefetch are not yet implemented; only
   next-episode playback preloading is covered.
+
+
+# TDD Evidence — mpv customization and parallel addon requests
+
+## RED / GREEN
+
+- Added `MpvCustomizationTest` (9 cases): empty plan, discovery ordering,
+  oversized/symlink ignore, script/shader count caps, command order/failure
+  names, and store read/write/import/sanitize/caps; added
+  `CatalogRepositoryTest.homeRowsFetchesAddonCatalogsConcurrentlyAndKeepsOrder`
+  using a `CountDownLatch` that only releases when a second addon request runs
+  while the first is blocked.
+- RED: targeted `:app:testDebugUnitTest` failed at compile with unresolved
+  `MpvCustomization` (`/tmp/opencode/custom-opt-red.log`), then after initial
+  code the concurrency test failed until `CatalogRepository` was parallelized
+  (`/tmp/opencode/custom-opt-green1.log`).
+- GREEN: after parallel repository and `CopyOnWriteArrayList` test-fixture fix,
+  targeted tests + debug assemble passed (`/tmp/opencode/custom-ui-compile2.log`).
+- UI: `PlayerSheet.MPV_CONFIG` editor sheet wires `MpvCustomizationStore` for
+  config edits and SAF imports, lists/deletes scripts/shaders, shows apply-next-open
+  hint and error/status text.
+- Instrumentation: `MpvEngineInstrumentedTest.appliesCustomMpvConfigOnEngineInit`
+  writes `tls-verify=no\nspeed=1.25` to `mpv.conf`, initializes `MpvPlayerEngine`,
+  awaits `state.speed == 1.25`, reads back effective `tls-verify == true` and
+  `force-window == no`, and restores raw previous config bytes in `finally`.
+- Oracle fixes: forced TLS/window options tested by
+  `MpvConfigTest.forcedOptionsKeepTlsVerificationAndWindowGuard`; symlinked
+  config/scripts directories and delete/import/store caps tested by
+  `MpvCustomizationTest`; SAF launch guarded; config sheet reads/writes on
+  `Dispatchers.IO` with trust warning + confirmation; `browse(limit)` now
+  cancels remaining deferreds; settings screen options tested by
+  `SettingsOptionsTest`; second review fixes: rebuild engine on any forced-option
+  rejection (fail closed), `rememberSaveable` sheet state with pickers hoisted
+  to `PlayerScreen`, script/shader lists refreshed on reopen and loaded flag only
+  after successful read, SAF stream named before open and closed with `use`,
+  atomic two-file config validation (`writeConfigs`), `launchSingleTop` settings
+  navigation, and linked-file test cleanup.
+- Final full run: 207 JVM tests, 0 failures/errors/skipped, lint 0 errors / 20 warnings (`/tmp/opencode/settings-final3.log`); emulator API 34 connected tests 6/6 pass (`/tmp/opencode/settings-connected2.log`); `git diff --check` clean. Emulator UI smoke verified Settings screen (`/tmp/opencode/settings-screen.xml`): subtitle-language list (Tiếng Việt/English/日本語/한국어/中文/Français/Español/Português/Deutsch) and auto-play-next switch visible; logcat no fatal/ANR.
+
+## Guarantee table
+
+| Guarantee | Test / implementation |
+| --- | --- |
+| Custom config/input/scripts/shaders discovered in deterministic order | `MpvCustomizationTest` discovery/order tests |
+| Oversized/symlink/outside files ignored; counts capped | `MpvCustomizationTest` ignore/limit tests; `MpvCustomizationStore` canonical checks |
+| mpv commands invoked in expected order and failures reported | `MpvCustomizationTest` apply test; `load-config-file`/`load-input-conf`/`load-script`/`change-list glsl-shaders append` |
+| Store sanitizes names, overwrites safely, deletes files | `MpvCustomizationTest` store test |
+| Addon catalogs fetched concurrently while preserving order | `homeRowsFetchesAddonCatalogsConcurrentlyAndKeepsOrder`; parallel `CatalogRepository` |
+| Custom mpv config applies on engine init without breaking TLS | `appliesCustomMpvConfigOnEngineInit` (config attempts `tls-verify=no`); `forcedOptionsKeepTlsVerificationAndWindowGuard`; re-enforced `tls-ca-file`/`tls-verify=yes`/`force-window=no` |
+| Symlinked mpv config/scripts dirs and unsafe store ops rejected | `rejectsSymlinkedConfigDirectoryForDiscoveryAndStore`, `rejectsSymlinkedScriptsDirectoryAndLinkedFiles` |
+| Delete/import caps work | `storeDeletesScriptsAndShadersAndEnforcesCaps` |
+| Settings preferences/labels validated | `subtitleLanguageOptionsAreUniqueAndContainDefaults`, `labelForMatchesCaseInsensitivelyAndFallsBackToCode` |
+
+## Coverage / gaps
+
+- Compose UI editing/import flows are smoke-tested via emulator UI, not yet
+  automated Compose tests.
+- mpv config/scripts apply on next player open; live reload while playing is
+  not implemented.
+- `gradle.properties` parallel/build-cache flags are verified by successful
+  full builds; configuration cache remains disabled pending taskGraph/custom
+  task compatibility testing.

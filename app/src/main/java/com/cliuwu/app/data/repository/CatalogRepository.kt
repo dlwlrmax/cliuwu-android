@@ -10,6 +10,9 @@ import com.cliuwu.app.data.addon.Subtitle
 import com.cliuwu.app.data.catalog.StreamOption
 import com.cliuwu.app.data.catalog.toOption
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 class NoAddonSourceException(message: String = "No enabled addon supports this request") : Exception(message)
 
@@ -61,22 +64,30 @@ class CatalogRepository(
         val sources = catalogSources()
             .filter { source -> source.catalog.acceptsExtras(emptySet()) }
             .take(maxRows)
+        val outcomes = coroutineScope {
+            sources.map { source ->
+                async {
+                    val outcome = outcome({
+                        client.fetchCatalog(
+                            addonUrl = source.addon.baseUrl,
+                            type = source.catalog.type,
+                            catalogId = source.catalog.id,
+                        ).take(perRow)
+                    }) { describeError(source.addon, it) }
+                    source to outcome
+                }
+            }.awaitAll()
+        }
         val rows = mutableListOf<CatalogRow>()
         val errors = mutableListOf<String>()
         var succeeded = 0
-        for (source in sources) {
-            try {
-                val items = client.fetchCatalog(
-                    addonUrl = source.addon.baseUrl,
-                    type = source.catalog.type,
-                    catalogId = source.catalog.id,
-                ).take(perRow)
-                succeeded++
-                if (items.isNotEmpty()) rows += CatalogRow(source, items)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Exception) {
-                errors += describeError(source.addon, error)
+        for ((source, outcome) in outcomes) {
+            when (outcome) {
+                is SourceOutcome.Success -> {
+                    succeeded++
+                    if (outcome.value.isNotEmpty()) rows += CatalogRow(source, outcome.value)
+                }
+                is SourceOutcome.Failure -> errors += outcome.message
             }
         }
         if (succeeded == 0 && errors.isNotEmpty()) throw CatalogUnavailableException(errors)
@@ -96,31 +107,46 @@ class CatalogRepository(
                 source.catalog.acceptsExtras(emptySet())
             }
         }
-        val seen = LinkedHashMap<Pair<String, String>, MetaPreview>()
-        val errors = mutableListOf<String>()
-        var succeeded = 0
-        for (source in sources) {
-            val extra = if (genre != null) mapOf("genre" to genre) else emptyMap()
-            try {
-                val items = client.fetchCatalog(
-                    addonUrl = source.addon.baseUrl,
-                    type = source.catalog.type,
-                    catalogId = source.catalog.id,
-                    extra = extra,
-                )
-                succeeded++
-                for (item in items) {
-                    seen.putIfAbsent(item.type to item.id, item)
-                    if (limit != null && seen.size >= limit) return seen.values.toList()
+        return coroutineScope {
+            val jobs = sources.map { source ->
+                async {
+                    val extra = if (genre != null) mapOf("genre" to genre) else emptyMap()
+                    outcome({
+                        client.fetchCatalog(
+                            addonUrl = source.addon.baseUrl,
+                            type = source.catalog.type,
+                            catalogId = source.catalog.id,
+                            extra = extra,
+                        )
+                    }) { describeError(source.addon, it) }
                 }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Exception) {
-                errors += describeError(source.addon, error)
+            }
+            try {
+                val seen = LinkedHashMap<Pair<String, String>, MetaPreview>()
+                val errors = mutableListOf<String>()
+                var succeeded = 0
+                for (job in jobs) {
+                    when (val result = job.await()) {
+                        is SourceOutcome.Success -> {
+                            succeeded++
+                            for (item in result.value) {
+                                seen.putIfAbsent(item.type to item.id, item)
+                                if (limit != null && seen.size >= limit) {
+                                    return@coroutineScope seen.values.toList()
+                                }
+                            }
+                        }
+                        is SourceOutcome.Failure -> errors += result.message
+                    }
+                }
+                if (succeeded == 0 && errors.isNotEmpty()) {
+                    throw CatalogUnavailableException(errors)
+                }
+                seen.values.toList()
+            } finally {
+                jobs.forEach { it.cancel() }
             }
         }
-        if (succeeded == 0 && errors.isNotEmpty()) throw CatalogUnavailableException(errors)
-        return seen.values.toList()
     }
 
     suspend fun search(query: String, type: String): List<MetaPreview> {
@@ -131,25 +157,32 @@ class CatalogRepository(
                 source.catalog.extra.any { it.name == "search" } &&
                 source.catalog.acceptsExtras(setOf("search"))
         }
+        val outcomes = coroutineScope {
+            sources.map { source ->
+                async {
+                    outcome({
+                        client.fetchCatalog(
+                            addonUrl = source.addon.baseUrl,
+                            type = source.catalog.type,
+                            catalogId = source.catalog.id,
+                            extra = mapOf("search" to term),
+                        )
+                    }) { describeError(source.addon, it) }
+                }
+            }.awaitAll()
+        }
         val seen = LinkedHashMap<Pair<String, String>, MetaPreview>()
         val errors = mutableListOf<String>()
         var succeeded = 0
-        for (source in sources) {
-            try {
-                val items = client.fetchCatalog(
-                    addonUrl = source.addon.baseUrl,
-                    type = source.catalog.type,
-                    catalogId = source.catalog.id,
-                    extra = mapOf("search" to term),
-                )
-                succeeded++
-                for (item in items) {
-                    seen.putIfAbsent(item.type to item.id, item)
+        for (outcome in outcomes) {
+            when (outcome) {
+                is SourceOutcome.Success -> {
+                    succeeded++
+                    for (item in outcome.value) {
+                        seen.putIfAbsent(item.type to item.id, item)
+                    }
                 }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Exception) {
-                errors += describeError(source.addon, error)
+                is SourceOutcome.Failure -> errors += outcome.message
             }
         }
         if (succeeded == 0 && errors.isNotEmpty()) throw CatalogUnavailableException(errors)
@@ -187,20 +220,24 @@ class CatalogRepository(
     }
 
     suspend fun fetchStreams(type: String, videoId: String): StreamsResult {
+        val addons = enabledAddons().filter { it.manifest.supports("stream", type, videoId) }
+        val outcomes = coroutineScope {
+            addons.map { addon ->
+                async {
+                    outcome({ client.fetchStreams(addon.baseUrl, type, videoId) }) {
+                        describeError(addon, it)
+                    }
+                }
+            }.awaitAll()
+        }
         val streams = mutableListOf<StreamOption>()
         val errors = mutableListOf<String>()
-
-        for (addon in enabledAddons()) {
-            if (!addon.manifest.supports("stream", type, videoId)) continue
-            try {
-                val fetched = client.fetchStreams(addon.baseUrl, type, videoId)
-                fetched.forEachIndexed { index, stream ->
+        addons.zip(outcomes).forEach { (addon, outcome) ->
+            when (outcome) {
+                is SourceOutcome.Success -> outcome.value.forEachIndexed { index, stream ->
                     streams += stream.toOption(addon.displayName, index)
                 }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Exception) {
-                errors += describeError(addon, error)
+                is SourceOutcome.Failure -> errors += outcome.message
             }
         }
 
@@ -222,25 +259,30 @@ class CatalogRepository(
             option.stream.behaviorHints.videoSize?.takeIf { it > 0 }?.let { put("videoSize", it.toString()) }
         }
 
-        for (addon in enabledAddons()) {
-            if (!addon.manifest.supports("subtitles", type, videoId)) continue
-            try {
-                val fetched = client.fetchSubtitles(
-                    addonUrl = addon.baseUrl,
-                    type = type,
-                    id = subtitleId,
-                    extra = extra,
-                )
-                fetched.forEach { subtitle ->
+        val addons = enabledAddons().filter { it.manifest.supports("subtitles", type, videoId) }
+        val outcomes = coroutineScope {
+            addons.map { addon ->
+                async {
+                    outcome({
+                        client.fetchSubtitles(
+                            addonUrl = addon.baseUrl,
+                            type = type,
+                            id = subtitleId,
+                            extra = extra,
+                        )
+                    }) { describeError(addon, it) }
+                }
+            }.awaitAll()
+        }
+        addons.zip(outcomes).forEach { (addon, outcome) ->
+            when (outcome) {
+                is SourceOutcome.Success -> outcome.value.forEach { subtitle ->
                     subtitles.putIfAbsent(
                         subtitle.url to subtitle.lang,
                         SubtitleOption(addon.displayName, subtitle),
                     )
                 }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Exception) {
-                errors += describeError(addon, error)
+                is SourceOutcome.Failure -> errors += outcome.message
             }
         }
 
@@ -249,6 +291,22 @@ class CatalogRepository(
 
     private suspend fun enabledAddons(): List<InstalledAddon> =
         loadAddons().filter { it.enabled }.sortedBy { it.position }
+
+    private suspend fun <T> outcome(
+        block: suspend () -> T,
+        describe: (Exception) -> String,
+    ): SourceOutcome<T> = try {
+        SourceOutcome.Success(block())
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (error: Exception) {
+        SourceOutcome.Failure(describe(error))
+    }
+
+    private sealed interface SourceOutcome<out T> {
+        data class Success<T>(val value: T) : SourceOutcome<T>
+        data class Failure(val message: String) : SourceOutcome<Nothing>
+    }
 
     private fun describeError(addon: InstalledAddon, error: Exception): String {
         val detail = when (error) {

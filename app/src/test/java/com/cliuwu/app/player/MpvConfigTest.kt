@@ -241,6 +241,15 @@ class MpvConfigTest {
     }
 
     @Test
+    fun forcedOptionsKeepTlsVerificationAndWindowGuard() {
+        val forced = MpvConfig.forcedOptions("/data/ca.pem").toMap()
+
+        assertEquals("/data/ca.pem", forced["tls-ca-file"])
+        assertEquals("yes", forced["tls-verify"])
+        assertEquals("no", forced["force-window"])
+    }
+
+    @Test
     fun withoutSelectionFlagsDemotesPreferredTrackBeforeApplying() {
         val commands = listOf(
             SubtitleCommand("https://sub/a.srt", flags = "select", label = "A", lang = "eng"),
