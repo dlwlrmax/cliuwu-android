@@ -676,16 +676,50 @@ streaming cap; token-based ABI matching; selected asset validated after
 selection; cancellation-aware OkHttp calls with `.part` cleanup; launch failure
 handling; added regression tests and `AppUpdaterInstrumentedTest`.
 
+## Live release and device smoke
+
+- Repository secrets `CLIUWU_KEYSTORE_BASE64`, `CLIUWU_STORE_PASSWORD`,
+  `CLIUWU_KEY_ALIAS`, `CLIUWU_KEY_PASSWORD` configured for
+  `dlwlrmax/cliuwu-android`; `master` pushed and tag `v0.1.0` created.
+- GitHub Actions release run `52705924279` succeeded (build + publish).
+  Published assets: `cliuwu-android-arm64-v8a.apk` (37,963,334 bytes with API
+  digest `sha256:0671939fe611cf57e146efcd01c4bd71b56782e573be7929c712827fd490fe80`)
+  and `.sha256` sidecar. Downloaded APK verified with `sha256sum -c`,
+  `apksigner` (signer SHA-256
+  `afad8ae4093ebc657a54386b8672077554e18f39cdd2cc0050de126368d0cd34`), and
+  `aapt2 dump badging`: package `com.cliuwu.app`, versionCode 100, versionName
+  0.1.0, arm64-v8a only.
+- CPH1912 live updater smoke from locally built release-signed `0.0.9`
+  (`versionCode=9`): Addons screen found `v0.1.0 · 36.2 MB` from GitHub, APK
+  downloaded to cache, unknown-source permission screen opened, after enabling
+  and returning the UI offered `Cài đặt v0.1.0`, and tapping it opened Android
+  `PackageInstallerActivity` (`com.google.android.packageinstaller/.InstallInstalling`)
+  followed by Google Play Protect. The OPPO/API 27 system installer hung in
+  `InstallInstalling` after Play Protect (`Checksum mismatch for dex
+  GooglePackageInstaller.apk` in logcat); no app crash. Force-stopping system
+  package installer returned to the app.
+- After `adb shell am force-stop com.google.android.packageinstaller`,
+  `adb install -r` of the live release APK over installed `0.0.9` succeeded:
+  device reports `versionCode=100`, `versionName=0.1.0`. Relaunched app opened
+  Addons and displayed `Phiên bản hiện tại 0.1.0 · GitHub Releases` with
+  `Đã là bản mới nhất.` (`/tmp/opencode/ui-010.xml`). UI-driven tapping of
+  Android's system installer dialog remained the only blocked step due the
+  OPPO/API 27 package-installer hang after Play Protect.
+
 ## Coverage / gaps
 
 - Covered at JVM level: update policy, API client with MockWebServer,
   downloader streaming/hash/cleanup/caps/cancellation/redirects, ABI/URL
   validation, selected-asset validation. Instrumented on CPH1912: FileProvider
   cache-path scoping, outside-file rejection, installer path validation.
-- Not yet verified: live GitHub release discovery, actual Actions release run,
-  on-device download/install-permission prompt, and upgrade-over-installed-
-  release signature check (needs repository secrets and a tagged GitHub
-  release). AppUpdater gallery/unknown-source Settings intent on a device
+- Verified live: GitHub release discovery, release workflow build/publish,
+  release asset checksum/signature/build metadata, on-device download,
+  unknown-source Settings intent, permission enable/return state, and handoff to
+  Android package installer / Play Protect.
+- Remaining gap: full tap-through install of the update over an installed
+  release was blocked by the CPH1912 OPPO/API 27 system package installer
+  hanging after Play Protect; retest on another device with a healthy package
+  installer. AppUpdater gallery/unknown-source Settings intent on a device
   without such a handler is covered by production catch but not device-tested.
 - Updater trusts GitHub TLS and release asset SHA-256; no silent install or
   background auto-install.

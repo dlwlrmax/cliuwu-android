@@ -202,6 +202,22 @@ ANDROID_SERIAL=GYZSKNJJTCUWEUPJ ./gradlew :app:connectedDebugAndroidTest --conso
   parses, 5 connected instrumentation tests pass on CPH1912 Android 8.1 API 27
   (`/tmp/opencode/update-oracle-connected2.log`) including FileProvider path and
   installer path rejection. Target ABI arm64-only release APK 37 MB with
-  versionCode 101/versionName 0.1.1. Update check/download/install not yet
-  verified against a live GitHub release or on-device install prompt; GitHub
-  secrets and tag release still need setup.
+  versionCode 101/versionName 0.1.1.
+- Live GitHub release: repository secrets configured, `master` pushed, tag
+  `v0.1.0` published; Actions run `52705924279` passed build + publish and
+  released `cliuwu-android-arm64-v8a.apk` (37,963,334 bytes,
+  `sha256:0671939fe611cf57e146efcd01c4bd71b56782e573be7929c712827fd490fe80`)
+  plus `.sha256` sidecar. Verified certificate SHA-256
+  `afad8ae4093ebc657a54386b8672077554e18f39cdd2cc0050de126368d0cd34` and
+  versionCode 100/versionName 0.1.0, arm64-v8a only.
+- Live updater smoke from release-signed `0.0.9` on CPH1912: app discovered
+  `v0.1.0`, displayed size/notes, downloaded and verified APK, opened
+  unknown-source permission settings, enabled it, offered install, and handed
+  off to Android's package installer / Play Protect. Android's installer then
+  hung on this OPPO/API 27 device (`Checksum mismatch for
+  dex GooglePackageInstaller.apk`), so full UI-driven upgrade was not
+  completed; manual confirmation + system installer behavior remains a device
+  caveat. After force-stopping the stuck system installer, `adb install -r` of
+  the same live release APK over `0.0.9` succeeded (versionCode 100/versionName
+  0.1.0); app launch showed Addons updater card `Phiên bản hiện tại 0.1.0` and
+  `Đã là bản mới nhất.`.
