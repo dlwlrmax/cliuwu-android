@@ -1,0 +1,204 @@
+package com.cliuwu.app.player
+
+import com.cliuwu.app.data.addon.Subtitle
+import com.cliuwu.app.data.repository.SubtitleOption
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MpvConfigTest {
+
+    @Test
+    fun optionsExtractsUserAgentAndFormatsHeadersForMpv() {
+        val options = MpvConfig.options(
+            headers = linkedMapOf(
+                "Authorization" to "Bearer token",
+                "User-Agent" to "Cliuwu Player/1.0",
+                "Accept" to "video/*, application/octet-stream",
+                "Bad Header" to "ignored",
+                "X-Injected" to "value\r\nX-Evil: 1",
+                "X-Empty" to "  ",
+            ),
+            resumePositionMs = 120_000L,
+        )
+
+        assertEquals("Cliuwu Player/1.0", options.userAgent)
+        assertEquals(
+            "Authorization: Bearer token,Accept: video/*\\, application/octet-stream",
+            options.httpHeaderFields,
+        )
+        assertEquals(120.0, options.startSeconds!!, 0.001)
+    }
+
+    @Test
+    fun optionsWithoutHeadersOrResumeAreNull() {
+        val options = MpvConfig.options(emptyMap(), resumePositionMs = 4_999L)
+
+        assertNull(options.userAgent)
+        assertNull(options.httpHeaderFields)
+        assertNull(options.startSeconds)
+        assertNull(MpvConfig.loadfileOptions(options))
+    }
+
+    @Test
+    fun optionsEscapeBackslashesAndCommasInHeaderValues() {
+        val options = MpvConfig.options(
+            headers = linkedMapOf(
+                "X-Path" to "C:\\temp\\a,b\\",
+                "Accept" to "*/*",
+            ),
+            resumePositionMs = 0L,
+        )
+
+        assertEquals(
+            "X-Path: C:\\\\temp\\\\a\\,b\\\\,Accept: */*",
+            options.httpHeaderFields,
+        )
+    }
+
+    @Test
+    fun loadfileOptionsUsePercentLengthValuesForFileLocalHeaders() {
+        val options = MpvConfig.options(
+            headers = linkedMapOf(
+                "Authorization" to "Bearer token",
+                "User-Agent" to "Cliuwu Player/1.0",
+            ),
+            resumePositionMs = 120_000L,
+        )
+
+        assertEquals(
+            "http-header-fields=%27%Authorization: Bearer token,user-agent=%17%Cliuwu Player/1.0",
+            MpvConfig.loadfileOptions(options),
+        )
+    }
+
+    @Test
+    fun subtitleCommandsSelectPreferredLanguageAliasAndMarkRestAuto() {
+        val subtitles = listOf(
+            SubtitleOption("Sub", Subtitle(url = "https://sub/eng.srt", lang = "eng", label = "English")),
+            SubtitleOption("Sub", Subtitle(url = "https://sub/vi.srt", lang = "vi-VN", label = "Tiếng Việt")),
+            SubtitleOption("Sub", Subtitle(url = "https://sub/vi.srt", lang = "vie", label = "Duplicate")),
+            SubtitleOption("Sub", Subtitle(url = "https://sub/und.srt", lang = "und", label = null)),
+        )
+
+        val commands = MpvConfig.subtitleCommands(subtitles, preferredLanguage = "vie")
+
+        assertEquals(3, commands.size)
+        assertEquals(
+            SubtitleCommand("https://sub/eng.srt", "auto", "English", "eng"),
+            commands[0],
+        )
+        assertEquals(
+            SubtitleCommand("https://sub/vi.srt", "select", "Tiếng Việt", "vi-VN"),
+            commands[1],
+        )
+        assertEquals(
+            SubtitleCommand("https://sub/und.srt", "auto", "und", "und"),
+            commands[2],
+        )
+        assertEquals(
+            listOf("sub-add", "https://sub/vi.srt", "select", "Tiếng Việt", "vi-VN"),
+            commands[1].toMpvArgs(),
+        )
+    }
+
+    @Test
+    fun subtitleCommandsSelectFirstTrackWhenPreferredLanguageMissing() {
+        val subtitles = listOf(
+            SubtitleOption("Sub", Subtitle(url = "https://sub/eng.srt", lang = "eng", label = "English")),
+            SubtitleOption("Sub", Subtitle(url = "https://sub/jpn.srt", lang = "jpn", label = "日本語")),
+        )
+
+        val commands = MpvConfig.subtitleCommands(subtitles, preferredLanguage = "vie")
+
+        assertEquals("select", commands[0].flags)
+        assertEquals("auto", commands[1].flags)
+    }
+
+    @Test
+    fun subtitleCommandsIgnoreBlankAndNonHttpUrls() {
+        val commands = MpvConfig.subtitleCommands(
+            listOf(
+                SubtitleOption("Sub", Subtitle(url = "  ", lang = "vie")),
+                SubtitleOption("Sub", Subtitle(url = "file:///sdcard/x.srt", lang = "vie")),
+                SubtitleOption("Sub", Subtitle(url = "data:text/plain,hi", lang = "vie")),
+                SubtitleOption("Sub", Subtitle(url = "https://sub/ok.srt", lang = "vie")),
+            ),
+            preferredLanguage = "vie",
+        )
+
+        assertEquals(1, commands.size)
+        assertEquals("https://sub/ok.srt", commands.single().url)
+    }
+
+    @Test
+    fun subtitleCommandsMatchExpandedLanguageAliases() {
+        val commands = MpvConfig.subtitleCommands(
+            listOf(
+                SubtitleOption("Sub", Subtitle(url = "https://sub/en.srt", lang = "eng")),
+                SubtitleOption("Sub", Subtitle(url = "https://sub/pt.srt", lang = "por")),
+            ),
+            preferredLanguage = "pt-BR",
+        )
+
+        assertEquals("select", commands[1].flags)
+        assertEquals("por", commands[1].lang)
+    }
+
+    @Test
+    fun resumePolicyStartsOnlyAfterMinimumWatchingThreshold() {
+        assertNull(PlaybackResume.startSeconds(0L))
+        assertNull(PlaybackResume.startSeconds(9_999L))
+        assertEquals(10.0, PlaybackResume.startSeconds(10_000L)!!, 0.001)
+        assertEquals(125.5, PlaybackResume.startSeconds(125_500L)!!, 0.001)
+    }
+
+    @Test
+    fun resumePolicySavesMeaningfulPositionAndAvoidsNearEnd() {
+        assertTrue(PlaybackResume.shouldSave(positionMs = 6_000L, durationMs = 600_000L))
+        assertTrue(PlaybackResume.shouldSave(positionMs = 6_000L, durationMs = 0L))
+        assertFalse(PlaybackResume.shouldSave(positionMs = 4_000L, durationMs = 600_000L))
+        assertFalse(PlaybackResume.shouldSave(positionMs = 575_000L, durationMs = 600_000L))
+        assertFalse(PlaybackResume.shouldSave(positionMs = 600_000L, durationMs = 600_000L))
+        assertTrue(PlaybackResume.shouldClear(positionMs = 575_000L, durationMs = 600_000L))
+        assertTrue(PlaybackResume.shouldClear(positionMs = 600_000L, durationMs = 600_000L))
+        assertFalse(PlaybackResume.shouldClear(positionMs = 100_000L, durationMs = 600_000L))
+        assertFalse(PlaybackResume.shouldClear(positionMs = 600_000L, durationMs = 0L))
+    }
+
+    @Test
+    fun startSecondsStringUsesLocaleIndependentDecimal() {
+        assertEquals("125.500", MpvConfig.secondsOptionValue(125_500L))
+    }
+
+    @Test
+    fun resumePositionKeyIsScopedByVideoId() {
+        assertEquals("resume_ms:tt123:1:2", PlaybackResume.positionKey("tt123:1:2"))
+    }
+
+    @Test
+    fun acceptsOnlyHttpAndHttpsUrls() {
+        assertTrue(MpvConfig.isSupportedUrl("https://stream.test/video.mkv"))
+        assertTrue(MpvConfig.isSupportedUrl(" http://localhost:8080/video.mp4 "))
+        assertFalse(MpvConfig.isSupportedUrl("ftp://stream.test/video.mkv"))
+        assertFalse(MpvConfig.isSupportedUrl("file:///sdcard/video.mkv"))
+        assertFalse(MpvConfig.isSupportedUrl("javascript:alert(1)"))
+        assertFalse(MpvConfig.isSupportedUrl(""))
+    }
+
+    @Test
+    fun mapsPreferredLanguageToMpvSlangList() {
+        assertEquals("vie,vi", MpvConfig.slangOption("vie"))
+        assertEquals("vie,vi", MpvConfig.slangOption("vi-VN"))
+        assertEquals("eng,en", MpvConfig.slangOption("eng"))
+        assertEquals("jpn,ja", MpvConfig.slangOption("ja"))
+        assertEquals("por,pt", MpvConfig.slangOption("POR"))
+        assertEquals("por,pt", MpvConfig.slangOption("pt-BR"))
+        assertEquals("deu,ger,de", MpvConfig.slangOption("ger"))
+        assertEquals("rus,ru", MpvConfig.slangOption("ru"))
+        assertEquals("ara,ar", MpvConfig.slangOption("ar"))
+        assertNull(MpvConfig.slangOption("  "))
+    }
+}

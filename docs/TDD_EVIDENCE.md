@@ -203,3 +203,131 @@ token-bearing stream URLs.
   compileSdk 37 / AGP 9.1+.
 - libmpv playback, torrent engine, history/favorites/autoplay, and Android TV
   remain Phase 3–5.
+
+---
+
+# TDD Evidence — Phase 3 (libmpv player)
+
+Date: 2026-12-30
+
+## Test journeys
+
+1. **mpv configuration (pure)** — merge/extract `User-Agent`; format
+   `http-header-fields` as comma-separated list with comma escaping; drop blank
+   or CR/LF-injected headers; accept only HTTP(S) URLs; map preferred subtitle
+   language to mpv `slang`; build `sub-add` argv with sanitized label/lang and
+   preferred-language `select` flag; dedupe subtitle URLs; locale-independent
+   start/seek seconds formatting.
+2. **Resume policy (pure)** — position key scoped by `videoId`; resume start
+   only >= 10s; save >= 5s and not near end; clear near end; duration 0 edge.
+3. **Player orchestration (fake engine)** — resume loaded and passed as `start`;
+   `Stream.requestHeaders()` proxy headers reach engine options; preferred
+   subtitle selected (`select`) with rest `auto`; missing preference selects
+   first; subtitle fetch failure falls back to embedded subtitles and records
+   error; seek ±10s/slider clamp; toggle pause; EOF clears resume; back saves
+   final position and releases once; near-end clears; replay reloads from 0.
+4. **Real mpv engine (device-only)** — direct `MPV` instance with catch for
+   native load failure; Surface attach/detach/size; pending load until surface;
+   `http-header-fields`, `start`, `slang`, `loadfile` + unpause; property flows
+   for time/duration/pause/buffering; `FILE_LOADED` triggers pending `sub-add`;
+   `END_FILE` maps EOF/error; release detaches, cancels flow scope, closes mpv.
+
+## RED evidence
+
+Phase 3 tests (`app/src/test/java/com/cliuwu/app/player/MpvConfigTest.kt`) were
+written before production classes existed. First run:
+
+```bash
+export JAVA_HOME="$HOME/.local/share/jdks/temurin-21"
+export ANDROID_HOME="$HOME/.local/share/android-sdk"
+./gradlew :app:testDebugUnitTest --tests 'com.cliuwu.app.player.MpvConfigTest' --console=plain
+```
+
+Failed at `:app:compileDebugUnitTestKotlin` with unresolved `MpvConfig`,
+`SubtitleCommand`, `PlaybackResume` (expected pre-implementation compilation
+RED; log `/tmp/opencode/phase3-red.log`, exit 1). Later `PlayerViewModelTest`
+first compile failed on a test fake property/interface setter clash, fixed by
+renaming the fake field to `subtitleCommands`.
+
+A separate `PlayerViewModelTest.kt` orchestration suite was added with a
+`Dispatchers.setMain(UnconfinedTestDispatcher())` rule and fake engine/resume
+store; its compile-time failures (missing APIs) preceded implementation.
+
+## GREEN evidence
+
+Command:
+
+```bash
+export JAVA_HOME="$HOME/.local/share/jdks/temurin-21"
+export ANDROID_HOME="$HOME/.local/share/android-sdk"
+export PATH="$JAVA_HOME/bin:$PATH"
+cd ~/github/cliuwu-android
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --console=plain
+```
+
+Result (final full run recorded after oracle fixes; log `/tmp/opencode/phase3-final.log`):
+- `BUILD SUCCESSFUL` (exit 0)
+- Unit tests: **104 tests, 0 failures, 0 errors, 0 skipped** across 12 suites
+  (new: `MpvConfigTest` 14, `MpvEventParserTest` 3,
+  `ResumePositionStoreTest` 2, `PlayerViewModelTest` 9; previous 76 retained)
+- Lint: **0 errors, 17 warnings, 0 hints** (dependency-update notices and
+  obsolete `-v26` mipmap notice deferred; custom `ViewConstructor` suppressed)
+- Debug APK: `app/build/outputs/apk/debug/app-debug.apk` (~209 MB universal,
+  includes `libmpv.so` + `libplayer.so` for `arm64-v8a`, `armeabi-v7a`, `x86_64`)
+- `git diff --check`: exit 0
+
+## Guarantee table (Phase 3 additions)
+
+| Behavior | Guard |
+|---|---|
+| Header merge/case precedence (`headers` + `proxyHeaders.request`) | Existing `AddonParsingTest`/`StreamOptionTest` + `PlayerViewModelTest` |
+| Header formatting/sanitization, backslash/comma escaping, percent-length file-local options | `MpvConfigTest` |
+| URL scheme/control filtering, subtitle `sub-add` args/selection, language aliases | `MpvConfigTest` |
+| Resume thresholds/keys/clear, serialized writer order and load barrier | `MpvConfigTest`, `PlayerViewModelTest`, `ResumePositionStoreTest` |
+| `END_FILE` EOF/error/file_error parsing | `MpvEventParserTest` |
+| Resume load/save/clear, subtitle orchestration, controls, retry progress, back release | `PlayerViewModelTest` (fake engine) |
+| Stream headers scoped file-locally (not sent to `sub-add` hosts), native `MPV` sequencing, surface lifecycle, keep-screen-on | Code review + pure config tests; no device |
+
+## Oracle review
+
+Read-only cause (session `ses_d3a859980ffeeHXtCrNqBU64qo`) findings all addressed
+before final verification:
+- [High] Stream `Authorization`/`User-Agent` were global mpv options and would
+  leak to addon subtitle hosts. Fixed by removing global headers and passing
+  `http-header-fields` + `user-agent` as file-local `loadfile` options with
+  percent-length values (`loadfile <url> replace -1 <options>`), tested in
+  `MpvConfigTest`.
+- [Medium] Async resume writes could reorder/invert. Replaced per-write
+  coroutines with one FIFO writer actor; `load` flows through the same queue;
+  tests in `ResumePositionStoreTest`.
+- [Medium] `END_FILE` error used nonexistent numeric field. Now reads
+  `file_error` string via pure `MpvEventParser.endFile`, tested.
+- [Medium] Header escaping ignored backslashes. Now doubles backslashes and
+  escapes commas; tests cover backslashes/trailing backslash/comma.
+- [Medium] Retry restarted from stale resume position. Now refreshes from
+  current engine position; test `retryAfterPlaybackErrorUsesCurrentPosition`.
+- [Low] Retry/subtitle fetch could overlap. Added tracked single-flight
+  `retryJob`/`subtitleJob`, cancelled on exit.
+- [Low] Subtitle URLs allowed non-HTTP schemes. Filtered via
+  `isSupportedUrl` (HTTP(S) only, rejects control/whitespace) and tested.
+- [Low] Language aliases partial. Expanded shared ISO 639-1/2/B/T map for
+  Portuguese, German, Russian, Arabic, etc.; tested.
+- [Low] Retry was a no-op when `MPV()` failed. Added `PlayerEngine.canRetry`,
+  disabled/hid retry button for unrecoverable engine construction failure;
+  tested.
+- [Low] Screen could sleep during audio-only playback. Added
+  `FLAG_KEEP_SCREEN_ON` effect keyed on ready/paused/ended.
+- [Low] No event tests. Extracted/tested `END_FILE` parsing via
+  `MpvEventParserTest`.
+
+## Coverage / gaps (Phase 3)
+
+- No adb device attached: real TorBox 1080p playback, headers, `sub-add`
+  rendering, resume after process/activity exit, and rotation are **not**
+  runtime-verified; only JVM tests + compile/lint/APK contents are verified.
+- No instrumented Compose/player tests; `MpvPlayerEngine` native class loading
+  and native calls are untested on JVM (engine tests use a fake).
+- PiP/foreground playback not implemented (optional in Phase 3 plan).
+- Resume stored in DataStore (videoId-scoped ms); Phase 4 replaces with Room
+  history/progress.
+- No JaCoCo coverage task configured; test counts from JUnit XML reports.

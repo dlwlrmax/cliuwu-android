@@ -1,0 +1,147 @@
+package com.cliuwu.app.player
+
+import com.cliuwu.app.data.addon.Subtitle
+import com.cliuwu.app.data.repository.SubtitleOption
+import java.util.Locale
+
+data class MpvOptions(
+    val userAgent: String?,
+    val httpHeaderFields: String?,
+    val startSeconds: Double?,
+)
+
+data class SubtitleCommand(
+    val url: String,
+    val flags: String,
+    val label: String,
+    val lang: String,
+) {
+    fun toMpvArgs(): List<String> = listOf("sub-add", url, flags, label, lang)
+}
+
+object MpvConfig {
+    private val headerNamePattern = Regex("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+
+    fun options(headers: Map<String, String>, resumePositionMs: Long): MpvOptions {
+        var userAgent: String? = null
+        val headerFields = mutableListOf<String>()
+
+        for ((rawName, rawValue) in headers) {
+            val name = rawName.trim()
+            val value = rawValue.trim()
+            if (!headerNamePattern.matches(name) || value.isEmpty()) continue
+            if (value.contains('\r') || value.contains('\n') || value.contains('\u0000')) continue
+
+            if (name.equals("User-Agent", ignoreCase = true)) {
+                userAgent = value
+                continue
+            }
+            // mpv parses string lists on commas; a backslash escapes the separator.
+            val escapedValue = value.replace("\\", "\\\\").replace(",", "\\,")
+            headerFields += "$name: $escapedValue"
+        }
+
+        return MpvOptions(
+            userAgent = userAgent,
+            httpHeaderFields = headerFields.joinToString(",").ifEmpty { null },
+            startSeconds = PlaybackResume.startSeconds(resumePositionMs),
+        )
+    }
+
+    /**
+     * Builds the `loadfile` options argument for options that must not be global
+     * (credentials/proxy headers). Values use mpv's percent-length syntax so the
+     * key/value list parser passes them through unchanged.
+     */
+    fun loadfileOptions(options: MpvOptions): String? {
+        val parts = buildList {
+            options.httpHeaderFields?.let { add("http-header-fields=${percentPrefix(it)}") }
+            options.userAgent?.let { add("user-agent=${percentPrefix(it)}") }
+        }
+        return parts.joinToString(",").ifEmpty { null }
+    }
+
+    fun isSupportedUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty() || trimmed.any { it.isISOControl() || it.isWhitespace() }) return false
+        return trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("http://", ignoreCase = true)
+    }
+
+    fun subtitleCommands(
+        subtitles: List<SubtitleOption>,
+        preferredLanguage: String,
+    ): List<SubtitleCommand> {
+        val seenUrls = mutableSetOf<String>()
+        val candidates = subtitles.mapNotNull { option ->
+            val url = option.subtitle.url.trim()
+            if (!isSupportedUrl(url) || !seenUrls.add(url)) return@mapNotNull null
+
+            val lang = option.subtitle.lang.trim().ifBlank { "und" }
+            val label = option.subtitle.label?.trim()?.takeIf { it.isNotEmpty() } ?: lang
+            SubtitleCommand(url, flags = "auto", label = cleanText(label), lang = cleanText(lang))
+        }
+
+        val selectedIndex = candidates.indexOfFirst { matchesLanguage(it.lang, preferredLanguage) }
+        val selected = if (selectedIndex >= 0) selectedIndex else if (candidates.isNotEmpty()) 0 else -1
+        return candidates.mapIndexed { index, command ->
+            if (index == selected) command.copy(flags = "select") else command
+        }
+    }
+
+    fun slangOption(preferredLanguage: String): String? {
+        val normalized = preferredLanguage.trim().lowercase(Locale.ROOT).replace('_', '-')
+        if (normalized.isEmpty()) return null
+        val primary = normalized.substringBefore('-')
+        val family = languageFamily(primary)
+        val codes = languageCodesByFamily[family] ?: listOf(normalized)
+        return codes.joinToString(",")
+    }
+
+    fun secondsOptionValue(milliseconds: Long): String =
+        String.format(Locale.US, "%.3f", milliseconds.coerceAtLeast(0L) / 1000.0)
+
+    private fun matchesLanguage(trackLang: String, preferredLanguage: String): Boolean {
+        val preferred = preferredLanguage.trim().lowercase(Locale.ROOT).replace('_', '-')
+        if (preferred.isEmpty()) return false
+        val track = trackLang.trim().lowercase(Locale.ROOT).replace('_', '-')
+        if (track.isEmpty()) return false
+        if (track == preferred) return true
+
+        val preferredFamily = languageFamily(preferred)
+        return languageFamily(track) == preferredFamily
+    }
+
+    private fun languageFamily(language: String): String {
+        val normalized = language.substringBefore('-')
+        return languageAliasToFamily[normalized] ?: normalized
+    }
+
+    private val languageCodesByFamily: Map<String, List<String>> = mapOf(
+        "vie" to listOf("vie", "vi"),
+        "eng" to listOf("eng", "en"),
+        "jpn" to listOf("jpn", "ja"),
+        "kor" to listOf("kor", "ko"),
+        "zho" to listOf("chi", "zho", "zh"),
+        "fra" to listOf("fra", "fre", "fr"),
+        "spa" to listOf("spa", "es"),
+        "por" to listOf("por", "pt"),
+        "deu" to listOf("deu", "ger", "de"),
+        "rus" to listOf("rus", "ru"),
+        "ara" to listOf("ara", "ar"),
+        "tha" to listOf("tha", "th"),
+        "ind" to listOf("ind", "id"),
+    )
+
+    private val languageAliasToFamily: Map<String, String> = buildMap {
+        for ((family, codes) in languageCodesByFamily) {
+            for (code in codes) put(code, family)
+        }
+    }
+
+    private fun percentPrefix(value: String): String =
+        "%${value.toByteArray(Charsets.UTF_8).size}%$value"
+
+    private fun cleanText(value: String): String =
+        value.replace(Regex("[\\r\\n\\u0000]"), " ").trim().ifEmpty { "und" }
+}

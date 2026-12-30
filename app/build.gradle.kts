@@ -73,6 +73,7 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.mpv.android.lib)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)

@@ -1,0 +1,251 @@
+package com.cliuwu.app.player
+
+import android.content.Context
+import android.view.Surface
+import `is`.xyz.mpv.MPV
+import `is`.xyz.mpv.MPVNode
+import `is`.xyz.mpv.propFlow
+import kotlin.math.roundToLong
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+class MpvPlayerEngine(context: Context) : PlayerEngine {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val _state = MutableStateFlow(EngineState())
+    override val state: StateFlow<EngineState> = _state.asStateFlow()
+
+    private val mpv: MPV? = try {
+        MPV(context.applicationContext)
+    } catch (_: Throwable) {
+        _state.update {
+            it.copy(
+                ready = false,
+                buffering = false,
+                errorMessage = "Trình phát libmpv không khả dụng trên thiết bị này",
+            )
+        }
+        null
+    }
+
+    override val canRetry: Boolean
+        get() = mpv != null
+
+    private var surfaceAttached = false
+    private var released = false
+    private var pendingLoad: LoadRequest? = null
+    private var pendingSubtitles: List<SubtitleCommand> = emptyList()
+    private var subtitlesApplied = false
+
+    private data class LoadRequest(
+        val url: String,
+        val options: MpvOptions,
+        val slang: String?,
+    )
+
+    init {
+        mpv?.let { player ->
+            player.setOptionString("hwdec", "auto")
+            player.setOptionString("sub-auto", "no")
+            player.setOptionString("force-window", "no")
+
+            scope.launch {
+                player.propFlow<Double>("time-pos", 0.0).collect { value ->
+                    val position = value.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+                    _state.update { it.copy(positionSeconds = position) }
+                }
+            }
+            scope.launch {
+                player.propFlow<Double>("duration", 0.0).collect { value ->
+                    val duration = value.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+                    _state.update { it.copy(durationSeconds = duration) }
+                }
+            }
+            scope.launch {
+                player.propFlow<Boolean>("pause", true).collect { paused ->
+                    _state.update { it.copy(paused = paused) }
+                }
+            }
+            scope.launch {
+                player.propFlow<Boolean>("paused-for-cache", false).collect { buffering ->
+                    _state.update { it.copy(buffering = buffering) }
+                }
+            }
+            scope.launch {
+                player.eventFlow.collect { (eventId, data) -> handleEvent(eventId, data) }
+            }
+        }
+    }
+
+    override fun load(url: String, options: MpvOptions, slang: String?) {
+        if (mpv == null || released) return
+
+        if (!MpvConfig.isSupportedUrl(url)) {
+            pendingLoad = null
+            _state.update {
+                it.copy(
+                    ready = false,
+                    buffering = false,
+                    errorMessage = "Chỉ hỗ trợ luồng HTTP(S)",
+                )
+            }
+            return
+        }
+
+        pendingLoad = LoadRequest(url.trim(), options, slang)
+        subtitlesApplied = false
+        _state.update {
+            it.copy(
+                ready = false,
+                paused = true,
+                positionSeconds = options.startSeconds ?: 0.0,
+                durationSeconds = 0.0,
+                buffering = true,
+                ended = false,
+                errorMessage = null,
+            )
+        }
+        if (surfaceAttached) startPendingLoad()
+    }
+
+    private fun startPendingLoad() {
+        val request = pendingLoad ?: return
+        val player = mpv ?: return
+        pendingLoad = null
+
+        request.options.startSeconds?.let {
+            player.setOptionString(
+                "start",
+                MpvConfig.secondsOptionValue((it * 1000.0).roundToLong()),
+            )
+        } ?: player.setOptionString("start", "none")
+        request.slang?.let { player.setOptionString("slang", it) }
+
+        // Headers and user-agent are file-local so subtitle/addon requests made
+        // by this mpv instance never receive stream credentials.
+        val fileOptions = MpvConfig.loadfileOptions(request.options)
+        val result = if (fileOptions != null) {
+            player.command("loadfile", request.url, "replace", "-1", fileOptions)
+        } else {
+            player.command("loadfile", request.url, "replace")
+        }
+        if (result < 0) {
+            _state.update {
+                it.copy(
+                    ready = false,
+                    buffering = false,
+                    errorMessage = "Không thể phát video: ${player.errorString(result)}",
+                )
+            }
+            return
+        }
+        player.setPropertyBoolean("pause", false)
+    }
+
+    override fun setSubtitles(commands: List<SubtitleCommand>) {
+        if (released) return
+        pendingSubtitles = commands
+        applySubtitlesIfReady()
+    }
+
+    override fun attachSurface(surface: Surface) {
+        val player = mpv ?: return
+        if (released) return
+        if (surfaceAttached) {
+            player.detachSurface()
+        }
+        player.attachSurface(surface)
+        player.setOptionString("force-window", "yes")
+        player.setPropertyString("vo", "gpu")
+        surfaceAttached = true
+        startPendingLoad()
+    }
+
+    override fun setSurfaceSize(width: Int, height: Int) {
+        if (released || width <= 0 || height <= 0) return
+        mpv?.setPropertyString("android-surface-size", "${width}x${height}")
+    }
+
+    override fun detachSurface() {
+        if (released) return
+        val player = mpv ?: return
+        if (!surfaceAttached) return
+        player.setPropertyString("vo", "null")
+        player.setOptionString("force-window", "no")
+        player.detachSurface()
+        surfaceAttached = false
+    }
+
+    override fun setPaused(paused: Boolean) {
+        if (released) return
+        mpv?.setPropertyBoolean("pause", paused)
+    }
+
+    override fun seekTo(seconds: Double) {
+        if (released) return
+        val player = mpv ?: return
+        val target = seconds.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: return
+        player.command("seek", MpvConfig.secondsOptionValue((target * 1000.0).roundToLong()), "absolute")
+    }
+
+    override fun release() {
+        if (released) return
+        pendingLoad = null
+        pendingSubtitles = emptyList()
+        detachSurface()
+        released = true
+        scope.cancel()
+        runCatching { mpv?.close() }
+    }
+
+    private fun handleEvent(eventId: Int, data: MPVNode) {
+        if (released) return
+        when (eventId) {
+            MPV.mpvEvent.MPV_EVENT_FILE_LOADED -> {
+                _state.update {
+                    it.copy(ready = true, buffering = false, ended = false, errorMessage = null)
+                }
+                applySubtitlesIfReady()
+            }
+            MPV.mpvEvent.MPV_EVENT_END_FILE -> handleEndFile(data)
+        }
+    }
+
+    private fun handleEndFile(data: MPVNode) {
+        when (val outcome = MpvEventParser.endFile(
+            reason = data["reason"]?.asString(),
+            fileError = data["file_error"]?.asString(),
+        )) {
+            EndFileOutcome.Eof -> _state.update {
+                it.copy(ended = true, buffering = false, paused = true)
+            }
+            is EndFileOutcome.Error -> {
+                val message = outcome.message ?: "Không phát được video"
+                _state.update {
+                    it.copy(
+                        ready = false,
+                        buffering = false,
+                        errorMessage = "Lỗi phát video: $message",
+                    )
+                }
+            }
+            EndFileOutcome.Other -> Unit
+        }
+    }
+
+    private fun applySubtitlesIfReady() {
+        if (subtitlesApplied || pendingSubtitles.isEmpty()) return
+        val player = mpv ?: return
+        if (!_state.value.ready || released) return
+        for (command in pendingSubtitles) {
+            player.command(*command.toMpvArgs().toTypedArray())
+        }
+        subtitlesApplied = true
+    }
+}

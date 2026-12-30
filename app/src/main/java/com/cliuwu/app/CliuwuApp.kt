@@ -142,6 +142,8 @@ fun CliuwuApp(container: AppContainer) {
                 PlayerScreen(
                     selection = playbackViewModel.selection,
                     catalog = container.catalogRepository,
+                    preferences = container.preferences,
+                    resumeStore = container.resumeStore,
                     onBack = { navController.popBackStack() },
                 )
             }

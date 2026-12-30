@@ -86,10 +86,19 @@ Room, DataStore, coroutines/Flow, Coil 3 images. Tests: JUnit + MockWebServer.
   76 unit tests pass, lint 0 errors, debug APK built; evidence trong
   `docs/TDD_EVIDENCE.md`. Cần test thiết bị thật khi có adb.
 
-### Phase 3 — Player libmpv
-- Tích hợp `mpv-android-lib`; Surface lifecycle; `http-header-fields`;
-  `sub-add`; resume; PiP/foreground nếu cần.
-- **Exit:** phát stream TorBox 1080p có phụ đề; resume sau khi thoát.
+### Phase 3 — Player libmpv (code + JVM checks done; device playback pending)
+- `mpv-android-lib 0.2.2` direct `MPV` engine + Surface lifecycle; stream
+  `url` http(s) only; headers from `Stream.requestHeaders()` (proxy wins) via
+  `http-header-fields`; subtitles via `sub-add` (embedded + addon, preferred
+  `subtitleLanguage` selected); play/pause, seek ±10s, slider, observed
+  time/duration; resume saved in DataStore every 5s/on pause/exit and restored
+  on reopen; loading/error/retry states.
+- Checked: unit tests (incl. `MpvConfigTest`, `PlayerViewModelTest`), lint,
+  debug APK with `libmpv.so`/`libplayer.so`; evidence in
+  `docs/TDD_EVIDENCE.md`.
+- **Exit:** 104 unit tests pass, lint 0 errors, debug APK built. Real TorBox
+  1080p playback + resume + rotation still need on-device verification (no adb
+  device in environment yet). PiP/foreground intentionally deferred.
 
 ### Phase 4 — Library + autoplay
 - Room bảng history/favorites/progress; continue watching thật; autoplay tập kế;

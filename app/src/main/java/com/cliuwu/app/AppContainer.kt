@@ -5,9 +5,13 @@ import androidx.room.Room
 import com.cliuwu.app.data.addon.AddonClient
 import com.cliuwu.app.data.local.AppPreferences
 import com.cliuwu.app.data.local.CliuwuDatabase
+import com.cliuwu.app.data.local.PreferenceResumeStore
 import com.cliuwu.app.data.repository.AddonRepository
 import com.cliuwu.app.data.repository.CatalogRepository
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import okhttp3.OkHttpClient
 
 class AppContainer(context: Context) {
@@ -28,4 +32,7 @@ class AppContainer(context: Context) {
     val addonRepository = AddonRepository(addonClient, database.addonDao())
     val catalogRepository = CatalogRepository(addonClient) { addonRepository.getAll() }
     val preferences = AppPreferences(appContext)
+
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val resumeStore = PreferenceResumeStore(preferences, applicationScope)
 }
