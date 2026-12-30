@@ -315,3 +315,24 @@ ANDROID_SERIAL=GYZSKNJJTCUWEUPJ ./gradlew :app:connectedDebugAndroidTest --conso
 - Remaining optimization opportunities: parallel addon requests, HTTP/catalog
   caching, splitting high-frequency `time-pos` state from player control
   recomposition, and preloading adjacent content.
+
+## Playback preloading (implemented)
+
+- While the current episode plays, `PlayerViewModel` starts a background
+  prefetch of the next episode stream selection using the same resolver as
+  autoplay/manual next (`bingeGroup` preference). Manual next and autoplay
+  await the in-flight prefetch or reuse its completed result, avoiding a second
+  addon/stream request at the transition.
+- Once the next selection resolves, external subtitles for that video are also
+  prefetched asynchronously into a small bounded in-memory cache keyed by
+  `videoId`; `loadSelection` consumes the cached result instead of refetching
+  when the next episode starts.
+- Failures/empty results stay silent during prefetch and fall back to fresh
+  on-demand resolution when next is requested; pending jobs/results are cleared
+  and cancelled on release. No URLs/headers/tokens are persisted.
+- Tests: prefetch reuse for manual next/autoplay, awaiting in-flight prefetch
+  without duplicate resolver call, cached subtitle reuse without duplicate
+  fetch, failed-prefetch fallback, and release cancellation of stream and
+  subtitle prefetch. Oracle follow-up kept the subtitle `Deferred` in the map
+  until `await()` completes so retry/release can still cancel it. Full suite:
+  194 JVM tests pass; emulator connected tests 5/5; lint 0 errors / 20 warnings.

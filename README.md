@@ -35,6 +35,9 @@ Personal project. Android TV layout/D-pad support, release signing, and GitHub s
 - Player controls: audio/subtitle track pickers, playback speed 0.5×–2×,
   seek ±10s + slider, volume sheet, fullscreen/immersive orientation toggle,
   manual next episode, and settings sheet; D-pad/media-key focus behavior
+- Playback preloading: while an episode plays, the next episode's stream and
+  subtitle list are prefetched in memory (bounded cache), so manual next and
+  autoplay can switch instantly without duplicate network requests
 - Library: Room-backed favorites, Continue Watching, watch history, progress
   persistence/cleanup; next-episode autoplay with `bingeGroup` filtering
   (last episode / failures stop cleanly) and resume after app restart
@@ -72,7 +75,7 @@ APKs are published from version tags (`vX.Y.Z`) via GitHub Actions.
 ## Future improvements
 
 1. Parallelize catalog/stream addon requests and cache catalog/subtitle responses
-2. Preload next-episode streams/subtitles and adjacent artwork for faster switching
+2. Prefetch default-episode stream lists on Detail and preload adjacent artwork
 3. Split high-frequency player position state from control UI recomposition
 4. Automated Compose UI tests for sheets, focus, and fullscreen lifecycle
 

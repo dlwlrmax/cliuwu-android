@@ -18,6 +18,7 @@ import com.cliuwu.app.player.EngineState
 import com.cliuwu.app.player.MpvOptions
 import com.cliuwu.app.player.PlayerEngine
 import com.cliuwu.app.player.SubtitleCommand
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -279,7 +280,8 @@ class PlayerViewModelTest {
 
         assertEquals("tt1:1:1", viewModel.activeSelection.value.videoId)
         assertEquals(1, engine.loadCalls)
-        assertEquals(0, resolverCalls)
+        // Prefetching does not enable autoplay or switch the selection.
+        assertEquals(1, resolverCalls)
     }
 
     @Test
@@ -613,6 +615,245 @@ class PlayerViewModelTest {
         assertEquals("tt1:1:1", viewModel.activeSelection.value.videoId)
     }
 
+    @Test
+    fun prefetchesNextEpisodeAndReusesItForManualNext() {
+        val engine = FakeEngine()
+        val next = StreamOptionSupport.selection(
+            videoId = "tt1:1:2",
+            label = "S01E02",
+            stream = StreamOptionSupport.streamOption("https://next.test/video.mkv"),
+        )
+        val initial = selection(emptyList()).copy(
+            nextEpisodes = listOf(PlaybackEpisode("tt1:1:2", "S01E02")),
+        )
+        var resolverCalls = 0
+        val viewModel = createViewModel(
+            engine = engine,
+            initialSelection = initial,
+            autoPlayNext = flowOf(false),
+            resolveNext = {
+                resolverCalls++
+                next
+            },
+        )
+
+        assertEquals(1, resolverCalls)
+        assertEquals("tt1:1:1", viewModel.activeSelection.value.videoId)
+
+        viewModel.playNextEpisode()
+
+        assertEquals(1, resolverCalls)
+        assertEquals("tt1:1:2", viewModel.activeSelection.value.videoId)
+        assertEquals("https://next.test/video.mkv", engine.loadedUrl)
+        assertEquals(2, engine.loadCalls)
+    }
+
+    @Test
+    fun manualNextAwaitsInFlightPrefetchWithoutResolvingTwice() {
+        val engine = FakeEngine()
+        val next = StreamOptionSupport.selection(
+            videoId = "tt1:1:2",
+            label = "S01E02",
+            stream = StreamOptionSupport.streamOption("https://next.test/video.mkv"),
+        )
+        val initial = selection(emptyList()).copy(
+            nextEpisodes = listOf(PlaybackEpisode("tt1:1:2", "S01E02")),
+        )
+        val pending = CompletableDeferred<PlaybackSelection?>()
+        var resolverCalls = 0
+        val viewModel = createViewModel(
+            engine = engine,
+            initialSelection = initial,
+            autoPlayNext = flowOf(false),
+            resolveNext = {
+                resolverCalls++
+                pending.await()
+            },
+        )
+
+        viewModel.playNextEpisode()
+        assertTrue(viewModel.nextEpisodeLoading.value)
+
+        pending.complete(next)
+
+        assertFalse(viewModel.nextEpisodeLoading.value)
+        assertEquals(1, resolverCalls)
+        assertEquals("tt1:1:2", viewModel.activeSelection.value.videoId)
+        assertEquals(2, engine.loadCalls)
+    }
+
+    @Test
+    fun prefetchedNextSubtitlesAreAppliedWithoutRefetching() {
+        val engine = FakeEngine()
+        val next = StreamOptionSupport.selection(
+            videoId = "tt1:1:2",
+            label = "S01E02",
+            stream = StreamOptionSupport.streamOption("https://next.test/video.mkv"),
+        )
+        val nextSubtitle = subtitleOption("https://sub/next.srt", "vie", "Vietsub")
+        val initial = selection(emptyList()).copy(
+            nextEpisodes = listOf(PlaybackEpisode("tt1:1:2", "S01E02")),
+        )
+        val fetchedFor = mutableListOf<String>()
+        val viewModel = createViewModel(
+            engine = engine,
+            initialSelection = initial,
+            autoPlayNext = flowOf(false),
+            resolveNext = { next },
+            fetchSubtitlesOverride = { selected ->
+                fetchedFor += selected.videoId
+                if (selected.videoId == next.videoId) {
+                    SubtitlesResult(listOf(nextSubtitle), emptyList())
+                } else {
+                    SubtitlesResult(emptyList(), emptyList())
+                }
+            },
+        )
+
+        assertEquals(listOf("tt1:1:1", "tt1:1:2"), fetchedFor)
+
+        viewModel.playNextEpisode()
+
+        assertEquals(listOf("tt1:1:1", "tt1:1:2"), fetchedFor)
+        assertEquals("https://sub/next.srt", engine.subtitleCommands?.single()?.url)
+        assertEquals(1, viewModel.subtitleCount.value)
+    }
+
+    @Test
+    fun nextPrefetchIsClearedOnRelease() {
+        val engine = FakeEngine()
+        val initial = selection(emptyList()).copy(
+            nextEpisodes = listOf(PlaybackEpisode("tt1:1:2", "S01E02")),
+        )
+        val pending = CompletableDeferred<PlaybackSelection?>()
+        var cancelled = false
+        val viewModel = createViewModel(
+            engine = engine,
+            initialSelection = initial,
+            resolveNext = {
+                try {
+                    pending.await()
+                } catch (cancellation: CancellationException) {
+                    cancelled = true
+                    throw cancellation
+                }
+            },
+        )
+
+        viewModel.onBack()
+        pending.complete(
+            StreamOptionSupport.selection(videoId = "tt1:1:2", label = "S01E02"),
+        )
+
+        assertTrue(cancelled)
+        assertEquals(1, engine.loadCalls)
+        assertEquals(1, engine.releaseCalls)
+    }
+
+    @Test
+    fun prefetchedSubtitlesAreCancelledOnRelease() {
+        val engine = FakeEngine()
+        val initial = selection(emptyList()).copy(
+            nextEpisodes = listOf(PlaybackEpisode("tt1:1:2", "S01E02")),
+        )
+        val next = StreamOptionSupport.selection(
+            videoId = "tt1:1:2",
+            label = "S01E02",
+            stream = StreamOptionSupport.streamOption("https://next.test/video.mkv"),
+        )
+        val pendingSubtitle = CompletableDeferred<SubtitlesResult>()
+        var subtitleCancelled = false
+        val viewModel = createViewModel(
+            engine = engine,
+            initialSelection = initial,
+            autoPlayNext = flowOf(false),
+            resolveNext = { next },
+            fetchSubtitlesOverride = { selected ->
+                if (selected.videoId == next.videoId) {
+                    try {
+                        pendingSubtitle.await()
+                    } catch (cancellation: CancellationException) {
+                        subtitleCancelled = true
+                        throw cancellation
+                    }
+                } else {
+                    SubtitlesResult(emptyList(), emptyList())
+                }
+            },
+        )
+
+        viewModel.onBack()
+
+        assertTrue(subtitleCancelled)
+        assertEquals(1, engine.releaseCalls)
+    }
+
+    @Test
+    fun failedPrefetchFallsBackToFreshResolveForManualNext() {
+        val engine = FakeEngine()
+        val initial = selection(emptyList()).copy(
+            nextEpisodes = listOf(PlaybackEpisode("tt1:1:2", "S01E02")),
+        )
+        val next = StreamOptionSupport.selection(
+            videoId = "tt1:1:2",
+            label = "S01E02",
+            stream = StreamOptionSupport.streamOption("https://next.test/video.mkv"),
+        )
+        var resolverCalls = 0
+        val viewModel = createViewModel(
+            engine = engine,
+            initialSelection = initial,
+            autoPlayNext = flowOf(false),
+            resolveNext = {
+                resolverCalls++
+                if (resolverCalls == 1) error("offline")
+                next
+            },
+        )
+
+        assertEquals(1, resolverCalls)
+        viewModel.playNextEpisode()
+
+        assertEquals(2, resolverCalls)
+        assertEquals("tt1:1:2", viewModel.activeSelection.value.videoId)
+        assertEquals(2, engine.loadCalls)
+    }
+
+    @Test
+    fun autoplayReusesCachedNextResolution() {
+        val engine = FakeEngine()
+        val initial = selection(emptyList()).copy(
+            nextEpisodes = listOf(PlaybackEpisode("tt1:1:2", "S01E02")),
+        )
+        val next = StreamOptionSupport.selection(
+            videoId = "tt1:1:2",
+            label = "S01E02",
+            stream = StreamOptionSupport.streamOption("https://next.test/video.mkv"),
+        )
+        var resolverCalls = 0
+        val viewModel = createViewModel(
+            engine = engine,
+            initialSelection = initial,
+            autoPlayNext = flowOf(true),
+            resolveNext = {
+                resolverCalls++
+                next
+            },
+        )
+
+        engine.stateValue = EngineState(
+            ready = true,
+            paused = false,
+            positionSeconds = 600.0,
+            durationSeconds = 600.0,
+            ended = true,
+        )
+
+        assertEquals(1, resolverCalls)
+        assertEquals("tt1:1:2", viewModel.activeSelection.value.videoId)
+        assertEquals(2, engine.loadCalls)
+    }
+
     private fun createViewModel(
         engine: FakeEngine,
         store: FakeResumeStore = FakeResumeStore(),
@@ -622,11 +863,16 @@ class PlayerViewModelTest {
         library: PlaybackLibrary = PlaybackLibrary.NoOp,
         autoPlayNext: Flow<Boolean> = flowOf(true),
         resolveNext: suspend (PlaybackSelection) -> PlaybackSelection? = { null },
+        fetchSubtitlesOverride: (suspend (PlaybackSelection) -> SubtitlesResult)? = null,
     ): PlayerViewModel = PlayerViewModel(
         selection = initialSelection,
-        fetchSubtitlesFor = {
-            if (subtitles == null) error("subtitle source failed")
-            SubtitlesResult(subtitles, emptyList())
+        fetchSubtitlesFor = { selected ->
+            if (fetchSubtitlesOverride != null) {
+                fetchSubtitlesOverride(selected)
+            } else {
+                if (subtitles == null) error("subtitle source failed")
+                SubtitlesResult(subtitles, emptyList())
+            }
         },
         subtitleLanguage = flowOf("vie"),
         resumeStore = store,

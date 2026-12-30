@@ -914,3 +914,46 @@ pending.
 | libmpv JNI survives R8 | emulator R8 release playback + screenshots/logcat |
 | Back no longer blocks main thread on `nativeDestroy` | ASYNC close implementation, emulator Back smoke no ANR |
 | R8 mapping retained for crashes | workflow copies `mapping.txt` to private artifact |
+
+# TDD Evidence — Playback preloading (next episode + subtitles)
+
+## RED / GREEN
+
+- Added four `PlayerViewModelTest` cases: `prefetchesNextEpisodeAndReusesItForManualNext`,
+  `manualNextAwaitsInFlightPrefetchWithoutResolvingTwice`,
+  `prefetchedNextSubtitlesAreAppliedWithoutRefetching`, and
+  `nextPrefetchIsClearedOnRelease`.
+- RED: targeted test run failed before implementation (`prefetchesNextEpisodeAndReusesItForManualNext`
+  and `prefetchedNextSubtitlesAreAppliedWithoutRefetching` failed; log
+  `/tmp/opencode/preload-red.log`). Updated `autoplayDisabledKeepsEndedSelection`
+  to assert prefetch occurs once without switching selection.
+- GREEN: targeted run passed (`/tmp/opencode/preload-green2.log`); full
+  `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease --console=plain`
+  exited 0 (`/tmp/opencode/preload-final1.log`): 191 JVM tests, 0 failures/errors/skipped;
+  lint 0 errors / 20 warnings.
+- Oracle follow-up fixes: keep prefetched subtitle `Deferred` in the map until
+  `await()` completes so retry/release can cancel it (removing it early leaked
+  in-flight work and caused duplicate requests); added tests for release
+  cancellation of stream/subtitle prefetch, failed-prefetch fallback, and
+  autoplay reuse. Final full run: 194 JVM tests pass, lint 0 errors / 20
+  warnings (`/tmp/opencode/preload-final2.log`); emulator connected tests 5/5
+  (`/tmp/opencode/preload-connected2.log`).
+
+## Guarantee table
+
+| Guarantee | Test / implementation |
+| --- | --- |
+| Next episode stream prefetched in background | `prefetchesNextEpisodeAndReusesItForManualNext`; `startNextPrefetch` on `loadSelection` |
+| Manual next/autoplay reuses prefetch without duplicate resolver call | `manualNextAwaitsInFlightPrefetchWithoutResolvingTwice`; `resolveNextFor` joins in-flight prefetch |
+| Next episode subtitles prefetched and reused without refetch | `prefetchedNextSubtitlesAreAppliedWithoutRefetching`; bounded `prefetchedSubtitles` deferred map consumed in `fetchSubtitles` |
+| Release cancels prefetch and does not switch selection | `nextPrefetchIsClearedOnRelease`, `prefetchedSubtitlesAreCancelledOnRelease`; `persistAndRelease` cleanup |
+| Failed prefetch falls back to fresh resolution | `failedPrefetchFallsBackToFreshResolveForManualNext` |
+| Autoplay reuses cached resolution | `autoplayReusesCachedNextResolution` |
+| Autoplay disabled still never switches automatically | `autoplayDisabledKeepsEndedSelection` (asserts prefetch call count but active selection remains unchanged) |
+
+## Coverage / gaps
+
+- Prefetch is in-memory only per PlayerViewModel session; process death clears
+  it by design. No persisted stream URLs/tokens.
+- Detail-screen stream list and artwork prefetch are not yet implemented; only
+  next-episode playback preloading is covered.

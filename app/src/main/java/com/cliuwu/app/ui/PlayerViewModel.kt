@@ -18,7 +18,9 @@ import com.cliuwu.app.player.PlaybackResume
 import com.cliuwu.app.player.PlayerEngine
 import com.cliuwu.app.player.SubtitleCommand
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,8 +71,22 @@ class PlayerViewModel(
     private var subtitleJob: Job? = null
     private var retryJob: Job? = null
     private var autoplayJob: Job? = null
+    private var prefetchJob: Job? = null
+    private var prefetchedNext: PrefetchedNext? = null
+    private val prefetchedSubtitles = mutableMapOf<String, Deferred<SubtitlesResult?>>()
     private var recordedCompletedFor: String? = null
     private var selectionGeneration = 0
+
+    private sealed interface NextResolution {
+        data class Found(val selection: PlaybackSelection) : NextResolution
+        data object NotFound : NextResolution
+        data object Failed : NextResolution
+    }
+
+    private class PrefetchedNext(val sourceVideoId: String) {
+        var job: Job? = null
+        var resolution: NextResolution? = null
+    }
 
     val canRetry: Boolean
         get() = engine.canRetry
@@ -173,17 +189,16 @@ class PlayerViewModel(
         _nextEpisodeLoading.value = true
         autoplayJob = viewModelScope.launch {
             try {
-                val next = try {
-                    resolveNextSelection(current)
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (_: Exception) {
-                    _nextEpisodeError.value = "Không chuyển được tập tiếp theo"
-                    return@launch
-                }
-                if (next == null) {
-                    _nextEpisodeError.value = "Không tìm thấy nguồn phát cho tập tiếp theo"
-                    return@launch
+                val next = when (val resolution = resolveNextFor(current)) {
+                    is NextResolution.Found -> resolution.selection
+                    NextResolution.Failed -> {
+                        _nextEpisodeError.value = "Không chuyển được tập tiếp theo"
+                        return@launch
+                    }
+                    NextResolution.NotFound -> {
+                        _nextEpisodeError.value = "Không tìm thấy nguồn phát cho tập tiếp theo"
+                        return@launch
+                    }
                 }
                 if (
                     released ||
@@ -243,6 +258,7 @@ class PlayerViewModel(
         _subtitleErrorCount.value = 0
         loadEngine()
         startSubtitleFetch(preferredLanguage, replace = true)
+        startNextPrefetch(target)
     }
 
     private fun replay() {
@@ -305,13 +321,9 @@ class PlayerViewModel(
                 true
             }
             if (!enabled) return@launch
-            val next = try {
-                resolveNextSelection(finished)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                null
-            } ?: return@launch
+            val resolution = resolveNextFor(finished)
+            if (resolution !is NextResolution.Found) return@launch
+            val next = resolution.selection
             if (
                 released ||
                 generation != selectionGeneration ||
@@ -328,6 +340,68 @@ class PlayerViewModel(
         recordedCompletedFor = target.videoId
         library.recordCompleted(target, durationMs)
     }
+
+    private fun startNextPrefetch(current: PlaybackSelection) {
+        prefetchJob?.cancel()
+        prefetchJob = null
+        prefetchedNext = null
+        if (released || current.nextEpisodes.isEmpty()) return
+
+        val holder = PrefetchedNext(current.videoId)
+        prefetchedNext = holder
+        val job = viewModelScope.launch {
+            val resolution = resolveNextResult(current)
+            if (
+                released ||
+                prefetchedNext !== holder ||
+                _activeSelection.value.videoId != current.videoId
+            ) {
+                return@launch
+            }
+            holder.resolution = resolution
+            if (resolution is NextResolution.Found) {
+                prefetchSubtitles(resolution.selection)
+            }
+        }
+        holder.job = job
+        prefetchJob = job
+    }
+
+    private fun prefetchSubtitles(target: PlaybackSelection) {
+        prefetchedSubtitles.remove(target.videoId)?.cancel()
+        while (prefetchedSubtitles.size >= 2) {
+            val oldestKey = prefetchedSubtitles.keys.first()
+            prefetchedSubtitles.remove(oldestKey)?.cancel()
+        }
+        prefetchedSubtitles[target.videoId] = viewModelScope.async {
+            try {
+                fetchSubtitlesFor(target)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    private suspend fun resolveNextFor(current: PlaybackSelection): NextResolution {
+        val holder = prefetchedNext?.takeIf { it.sourceVideoId == current.videoId }
+        if (holder != null) {
+            holder.job?.join()
+            val resolution = holder.resolution
+            if (resolution is NextResolution.Found) return resolution
+        }
+        return resolveNextResult(current)
+    }
+
+    private suspend fun resolveNextResult(current: PlaybackSelection): NextResolution =
+        try {
+            resolveNextSelection(current)?.let(NextResolution::Found) ?: NextResolution.NotFound
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            NextResolution.Failed
+        }
 
     private fun startSubtitleFetch(language: String, replace: Boolean = false) {
         if (!replace && subtitleJob?.isActive == true) return
@@ -348,7 +422,14 @@ class PlayerViewModel(
     private suspend fun fetchSubtitles(language: String) {
         val target = _activeSelection.value
         try {
-            val result = fetchSubtitlesFor(target)
+            val prefetched = prefetchedSubtitles[target.videoId]
+            val result = if (prefetched != null) {
+                val value = prefetched.await()
+                prefetchedSubtitles.remove(target.videoId, prefetched)
+                value ?: fetchSubtitlesFor(target)
+            } else {
+                fetchSubtitlesFor(target)
+            }
             if (_activeSelection.value.videoId != target.videoId) return
             _subtitleCount.value = result.subtitles.size
             _subtitleErrorCount.value = result.errors.size
@@ -400,6 +481,11 @@ class PlayerViewModel(
         subtitleJob?.cancel()
         retryJob?.cancel()
         autoplayJob?.cancel()
+        prefetchJob?.cancel()
+        prefetchedNext?.job?.cancel()
+        prefetchedNext = null
+        prefetchedSubtitles.values.forEach { it.cancel() }
+        prefetchedSubtitles.clear()
         engine.release()
     }
 
