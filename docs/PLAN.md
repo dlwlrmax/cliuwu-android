@@ -297,3 +297,21 @@ ANDROID_SERIAL=GYZSKNJJTCUWEUPJ ./gradlew :app:connectedDebugAndroidTest --conso
   0 errors / 20 pre-existing/dependency warnings; emulator API 34 connected tests
   5/5 pass (`/tmp/opencode/features-connected2.log`); emulator UI smoke verified
   subtitle sheet, speed 1.5×, and fullscreen rotation before oracle fixes.
+
+## Performance and stability optimization (implemented)
+
+- Release builds enable R8 minification and resource shrinking
+  (`isMinifyEnabled = true`, `isShrinkResources = true`); arm64 release APK
+  drops from ~37 MB to 24,966,848 bytes. `proguard-rules.pro` keeps
+  `is.xyz.mpv.**` plus native method names for libmpv JNI; release workflow
+  uploads `mapping.txt` as a retained private build artifact.
+- `MpvPlayerEngine.release()` stops/pauses mpv synchronously, detaches the
+  surface, then runs blocking `MPV.close()` on one shared daemon close thread.
+  This fixes a Back-key input-dispatch ANR (`nativeDestroy` blocked main thread
+  >5 s). Constructor failure cleanup uses the same async close path and close
+  failures are logged.
+- Oracle review fixed synchronous constructor close, no stop before teardown,
+  per-session close scopes, swallowed close errors, and missing mapping artifact.
+- Remaining optimization opportunities: parallel addon requests, HTTP/catalog
+  caching, splitting high-frequency `time-pos` state from player control
+  recomposition, and preloading adjacent content.

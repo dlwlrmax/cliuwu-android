@@ -139,7 +139,8 @@ android {
         release {
             signingConfig = signingConfigs.findByName("release")
                 ?: if (allowDebugReleaseSigning) signingConfigs.getByName("debug") else null
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

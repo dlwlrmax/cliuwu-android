@@ -1,6 +1,7 @@
 package com.cliuwu.app.player
 
 import android.content.Context
+import android.util.Log
 import android.view.Surface
 import `is`.xyz.mpv.MPV
 import `is`.xyz.mpv.MPVNode
@@ -39,7 +40,7 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
             }
             player
         } catch (failure: Throwable) {
-            player.close()
+            closeAsync(player)
             throw failure
         }
     } catch (_: Throwable) {
@@ -267,10 +268,37 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
         if (released) return
         pendingLoad = null
         pendingSubtitles = emptyList()
+        val player = mpv
+        if (player != null) {
+            // Stop decoding/audio synchronously before detaching and closing off-thread.
+            player.setPropertyBoolean("pause", true)
+            player.command("stop")
+        }
         detachSurface()
         released = true
         scope.cancel()
-        runCatching { mpv?.close() }
+        // nativeDestroy can block for seconds while libmpv joins playback threads;
+        // never do it on the main thread (it caused an input-dispatch ANR on Back).
+        if (player != null) {
+            closeAsync(player)
+        }
+    }
+
+    private companion object {
+        const val TAG = "MpvPlayerEngine"
+
+        // One daemon thread serializes native teardown without creating per-session scopes.
+        val closeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+            Thread(task, "mpv-close").apply { isDaemon = true }
+        }
+
+        fun closeAsync(player: MPV) {
+            closeExecutor.execute {
+                runCatching { player.close() }.onFailure {
+                    Log.w(TAG, "Failed to close libmpv", it)
+                }
+            }
+        }
     }
 
     private fun handleEvent(eventId: Int, data: MPVNode) {

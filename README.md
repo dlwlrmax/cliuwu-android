@@ -42,6 +42,9 @@ Personal project. Android TV layout/D-pad support, release signing, and GitHub s
   focus rings, dedicated media play/pause keys
 - GitHub self-update: release check, ABI-aware APK selection, SHA-256
   verification, bounded validated downloads, system installer handoff
+- Release optimization: R8 minification + resource shrinking shrink the arm64
+  APK from ~37 MB to ~25 MB; mapping file uploaded as a retained CI artifact;
+  libmpv teardown runs on a serialized background thread to avoid Back-key ANRs
 - Privacy: backup excludes Room DB (debrid URLs carry tokens); stream URLs,
   headers, and subtitle URLs are never persisted
 - Not implemented: torrent/engine (`infoHash`/nzb), account sync, downloads tab,
@@ -66,12 +69,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 SDK path lives in `local.properties` (gitignored) or `ANDROID_HOME`; release
 APKs are published from version tags (`vX.Y.Z`) via GitHub Actions.
 
-## Next steps
+## Future improvements
 
-1. Phase 3: real playback with `io.github.abdallahmehiz:mpv-android-lib`:
-   Surface lifecycle, `http-header-fields`, `sub-add`, resume position
-2. Phase 4: history/favorites/progress persistence, autoplay next episode
-3. Phase 5: polish, Android TV D-pad focus, release signing
+1. Parallelize catalog/stream addon requests and cache catalog/subtitle responses
+2. Preload next-episode streams/subtitles and adjacent artwork for faster switching
+3. Split high-frequency player position state from control UI recomposition
+4. Automated Compose UI tests for sheets, focus, and fullscreen lifecycle
 
 ## GitHub self-update
 

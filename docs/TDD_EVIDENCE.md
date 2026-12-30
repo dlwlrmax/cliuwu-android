@@ -880,3 +880,37 @@ pending.
   no-op menu spacer. Emulator smoke covered subtitle/speed/fullscreen before
   fixes; automated Compose UI tests for all sheets/portrait focus, and M15
   playback confirmation, remain gaps.
+
+# Performance optimization and ANR fix (R8 + async libmpv teardown)
+
+## Verification approach (substitute tests)
+
+- R8/keep rules cannot be validated by JVM unit tests because libmpv/JNI and
+  APK packaging are Android-runtime concerns. Substitute verification:
+  - Release build with `-Pcliuwu.versionName=0.1.3 -Pcliuwu.versionCode=103
+    -Pcliuwu.targetAbi=arm64-v8a` exited 0 (`/tmp/opencode/opt-final2.log`),
+    producing 24,966,848-byte APK (previously ~37 MB) and 44,519,715-byte
+    `mapping.txt`.
+  - Emulator API 34 installed R8 release, loaded catalogs, played 1080p HTTPS
+    H264 via libmpv, then Back returned to Detail with no ANR/FATAL.
+  - Earlier emulator smoke opened `CC` subtitle picker and changed speed to
+    1.5×.
+- Root cause of the Back ANR came from `/data/anr/anr_2026-12-30-16-50-40-713`:
+  main thread blocked in `is.xyz.mpv.MPV.nativeDestroy` via synchronous
+  `MPV.close()` from `onBack`/`onCleared`.
+- After async close fix, full JVM/lint/build command exited 0: 187 JVM tests,
+  0 failures/errors/skipped, lint 0 errors / 20 warnings (dependency notices +
+  pre-existing `ObsoleteSdkInt`); emulator connected tests 5/5 passed after
+  uninstalling the newer release (`/tmp/opencode/opt-connected2.log`).
+- Oracle findings fixed: stop/pause mpv before teardown, serialize close on one
+  shared daemon thread with logged failures, reuse async close in constructor
+  failure path, upload R8 mapping artifact.
+
+## Guarantees
+
+| Guarantee | Evidence |
+| --- | --- |
+| Release dex/resources are minified/shrunk | R8 build log, APK bytes 24.97 MB vs ~37 MB, emulator playback |
+| libmpv JNI survives R8 | emulator R8 release playback + screenshots/logcat |
+| Back no longer blocks main thread on `nativeDestroy` | ASYNC close implementation, emulator Back smoke no ANR |
+| R8 mapping retained for crashes | workflow copies `mapping.txt` to private artifact |
