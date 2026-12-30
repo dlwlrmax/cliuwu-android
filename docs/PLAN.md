@@ -407,3 +407,17 @@ ANDROID_SERIAL=GYZSKNJJTCUWEUPJ ./gradlew :app:connectedDebugAndroidTest --conso
   non-finite `time-pos` samples ignored; gate/coalescer reset per engine load.
 - Remaining candidates: dedicated position flow split, manifest/catalog TTL
   cache, Detail stream/artwork preload, Gradle configuration cache.
+
+## Position flow split and configuration cache (v0.1.9)
+
+- Separate `positionSeconds` StateFlow from `EngineState`; isolate timeline UI
+  in `PlayerTimeline` so time ticks only recompose slider/time labels.
+- Enable Gradle configuration cache; verified full debug/release build plus
+  tests/lint and emulator instrumentation.
+- Next candidates: public catalog in-memory TTL cache; Detail stream/artwork
+  prefetch.
+
+Oracle hardening: removed stale `EngineState.positionSeconds`; explicit fake
+position flow updates; execution-time `validateReleaseSigning` task protects
+cached release builds; final 223 JVM tests, connected 7/7, lint 0 errors / 20
+warnings.

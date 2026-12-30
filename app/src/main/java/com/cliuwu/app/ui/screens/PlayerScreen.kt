@@ -123,6 +123,7 @@ import com.cliuwu.app.player.formatSpeed
 import com.cliuwu.app.ui.PlayerKeyCommand
 import com.cliuwu.app.ui.PlayerViewModel
 import com.cliuwu.app.ui.playerKeyCommand
+import kotlinx.coroutines.flow.StateFlow
 import com.cliuwu.app.ui.components.EmptyHint
 import com.cliuwu.app.ui.components.focusRing
 import com.cliuwu.app.ui.theme.Ink
@@ -458,69 +459,12 @@ fun PlayerScreen(
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 10.dp),
         ) {
-            var draggingFraction by remember { mutableStateOf<Float?>(null) }
-            val duration = state.durationSeconds
-            val reportedFraction = if (duration > 0.0) {
-                (state.positionSeconds / duration).coerceIn(0.0, 1.0).toFloat()
-            } else {
-                0f
-            }
-            val sliderFraction = draggingFraction ?: reportedFraction
-            val elapsedSeconds = draggingFraction?.let { (duration * it).toInt() }
-                ?: state.positionSeconds.toInt()
-            val remainingSeconds = (duration.toInt() - elapsedSeconds).coerceAtLeast(0)
-            val focusManager = LocalFocusManager.current
-
-            Slider(
-                value = sliderFraction,
-                onValueChange = { draggingFraction = it },
-                onValueChangeFinished = {
-                    draggingFraction?.let(viewModel::seekToFraction)
-                    draggingFraction = null
-                },
-                enabled = state.ready && !state.ended && duration > 0.0,
-                modifier = Modifier
-                    .onPreviewKeyEvent { event ->
-                        if (event.type == KeyEventType.KeyDown &&
-                            (event.key == Key.DirectionUp || event.key == Key.DirectionDown)
-                        ) {
-                            val direction = if (event.key == Key.DirectionUp) {
-                                FocusDirection.Up
-                            } else {
-                                FocusDirection.Down
-                            }
-                            focusManager.moveFocus(direction)
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                    .focusRing(RoundedCornerShape(50)),
-                colors = SliderDefaults.colors(
-                    thumbColor = Ivory,
-                    activeTrackColor = Tungsten,
-                    inactiveTrackColor = Ivory.copy(alpha = 0.22f),
-                    activeTickColor = Color.Transparent,
-                    inactiveTickColor = Color.Transparent,
-                ),
+            PlayerTimeline(
+                positionSeconds = viewModel.positionSeconds,
+                durationSeconds = state.durationSeconds,
+                enabled = state.ready && !state.ended,
+                onSeek = viewModel::seekToFraction,
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = formatTime(elapsedSeconds),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Ivory,
-                    modifier = Modifier.width(50.dp),
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "-${formatTime(remainingSeconds)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Muted,
-                )
-            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1351,6 +1295,78 @@ private fun SheetAction(
 }
 
 private val PLAYBACK_SPEEDS = listOf(0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0)
+
+@Composable
+private fun PlayerTimeline(
+    positionSeconds: StateFlow<Double>,
+    durationSeconds: Double,
+    enabled: Boolean,
+    onSeek: (Float) -> Unit,
+) {
+    val position by positionSeconds.collectAsStateWithLifecycle()
+    var draggingFraction by remember { mutableStateOf<Float?>(null) }
+    val duration = durationSeconds
+    val reportedFraction = if (duration > 0.0) {
+        (position / duration).coerceIn(0.0, 1.0).toFloat()
+    } else {
+        0f
+    }
+    val sliderFraction = draggingFraction ?: reportedFraction
+    val elapsedSeconds = draggingFraction?.let { (duration * it).toInt() } ?: position.toInt()
+    val remainingSeconds = (duration.toInt() - elapsedSeconds).coerceAtLeast(0)
+    val focusManager = LocalFocusManager.current
+
+    Slider(
+        value = sliderFraction,
+        onValueChange = { draggingFraction = it },
+        onValueChangeFinished = {
+            draggingFraction?.let(onSeek)
+            draggingFraction = null
+        },
+        enabled = enabled && duration > 0.0,
+        modifier = Modifier
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown &&
+                    (event.key == Key.DirectionUp || event.key == Key.DirectionDown)
+                ) {
+                    val direction = if (event.key == Key.DirectionUp) {
+                        FocusDirection.Up
+                    } else {
+                        FocusDirection.Down
+                    }
+                    focusManager.moveFocus(direction)
+                    true
+                } else {
+                    false
+                }
+            }
+            .focusRing(RoundedCornerShape(50)),
+        colors = SliderDefaults.colors(
+            thumbColor = Ivory,
+            activeTrackColor = Tungsten,
+            inactiveTrackColor = Ivory.copy(alpha = 0.22f),
+            activeTickColor = Color.Transparent,
+            inactiveTickColor = Color.Transparent,
+        ),
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = formatTime(elapsedSeconds),
+            style = MaterialTheme.typography.labelSmall,
+            color = Ivory,
+            modifier = Modifier.width(50.dp),
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = "-${formatTime(remainingSeconds)}",
+            style = MaterialTheme.typography.labelSmall,
+            color = Muted,
+        )
+    }
+}
 
 @Composable
 private fun PlayerErrorOverlay(

@@ -47,6 +47,7 @@ class PlayerViewModel(
     private val resolveNextSelection: suspend (PlaybackSelection) -> PlaybackSelection? = { null },
 ) : ViewModel() {
     val engineState: StateFlow<EngineState> = engine.state
+    val positionSeconds: StateFlow<Double> = engine.positionSeconds
 
     private val _activeSelection = MutableStateFlow(selection)
     val activeSelection: StateFlow<PlaybackSelection> = _activeSelection.asStateFlow()
@@ -169,7 +170,7 @@ class PlayerViewModel(
     fun seekBy(deltaSeconds: Double) {
         val state = engineState.value
         if (!state.ready || state.ended) return
-        val target = (state.positionSeconds + deltaSeconds).coerceAtLeast(0.0)
+        val target = (engine.positionSeconds.value + deltaSeconds).coerceAtLeast(0.0)
         val clamped = if (state.durationSeconds > 0.0) {
             target.coerceAtMost(state.durationSeconds)
         } else {
@@ -309,7 +310,7 @@ class PlayerViewModel(
     private fun currentResumeMs(): Long {
         val state = engineState.value
         if (state.ended) return 0L
-        val positionMs = toDurationMs(state.positionSeconds)
+        val positionMs = toDurationMs(engine.positionSeconds.value)
         val durationMs = toDurationMs(state.durationSeconds)
         return if (PlaybackResume.shouldSave(positionMs, durationMs)) {
             positionMs
@@ -479,7 +480,7 @@ class PlayerViewModel(
         }
         if (!state.ready || state.errorMessage != null) return
 
-        val positionMs = toDurationMs(positionOverrideSeconds ?: state.positionSeconds)
+        val positionMs = toDurationMs(positionOverrideSeconds ?: engine.positionSeconds.value)
         val durationMs = toDurationMs(state.durationSeconds)
         if (positionOverrideSeconds != null && PlaybackResume.isBelowResumeThreshold(positionMs)) {
             recordedCompletedFor = null

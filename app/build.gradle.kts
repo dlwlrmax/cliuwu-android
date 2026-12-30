@@ -3,6 +3,7 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.tasks.InputFile
+import org.gradle.api.provider.Property
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -38,6 +39,26 @@ if (hasReleaseKeystore) {
 }
 val allowDebugReleaseSigning =
     providers.gradleProperty("cliuwu.allowDebugReleaseSigning").orNull == "true"
+val validateReleaseSigning = tasks.register<ValidateReleaseSigning>("validateReleaseSigning") {
+    keystorePropertiesPath.set(keystorePropertiesFile.absolutePath)
+    allowDebugSigning.set(
+        providers.gradleProperty("cliuwu.allowDebugReleaseSigning")
+            .map { it == "true" }
+            .orElse(false),
+    )
+}
+tasks.configureEach {
+    if (name != "validateReleaseSigning" &&
+        name.contains("Release", ignoreCase = true) &&
+        (name.startsWith("assemble") ||
+            name.startsWith("bundle") ||
+            name.startsWith("package") ||
+            name.startsWith("sign") ||
+            name.startsWith("install"))
+    ) {
+        dependsOn(validateReleaseSigning)
+    }
+}
 gradle.taskGraph.whenReady {
     val wantsRelease = allTasks.any { task ->
         task.project == project &&
@@ -177,6 +198,26 @@ androidComponents {
             generateDefaultAddonsRes,
             GenerateDefaultAddonsRes::outputDirectory,
         )
+    }
+}
+
+abstract class ValidateReleaseSigning : DefaultTask() {
+    @get:org.gradle.api.tasks.Input
+    abstract val keystorePropertiesPath: Property<String>
+
+    @get:org.gradle.api.tasks.Input
+    abstract val allowDebugSigning: Property<Boolean>
+
+    @TaskAction
+    fun validate() {
+        val configured = File(keystorePropertiesPath.get()).isFile
+        if (!configured && !allowDebugSigning.get()) {
+            throw GradleException(
+                "Release signing is not configured. Create keystore.properties with " +
+                    "storeFile/storePassword/keyAlias/keyPassword, or pass " +
+                    "-Pcliuwu.allowDebugReleaseSigning=true for local non-shippable smoke builds.",
+            )
+        }
     }
 }
 

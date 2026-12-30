@@ -23,6 +23,8 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow(EngineState())
     override val state: StateFlow<EngineState> = _state.asStateFlow()
+    private val _positionSeconds = MutableStateFlow(0.0)
+    override val positionSeconds: StateFlow<Double> = _positionSeconds.asStateFlow()
     private val appFilesDir = context.applicationContext.filesDir
     private val caFile = File(MpvConfig.tlsCaFile(appFilesDir))
 
@@ -103,7 +105,7 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
                     if (!value.isFinite()) return@collect
                     val position = value.coerceAtLeast(0.0)
                     if (timePosGate.shouldEmit(position, SystemClock.elapsedRealtime())) {
-                        _state.update { it.copy(positionSeconds = position) }
+                        _positionSeconds.value = position
                     }
                 }
             }
@@ -167,12 +169,13 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
         pendingSubtitles = emptyList()
         subtitlesApplied = false
         manualSubtitleSelection = false
-        timePosGate.reset(options.startSeconds ?: 0.0)
+        val start = options.startSeconds ?: 0.0
+        timePosGate.reset(start)
+        _positionSeconds.value = start
         _state.update {
             it.copy(
                 ready = false,
                 paused = true,
-                positionSeconds = options.startSeconds ?: 0.0,
                 durationSeconds = 0.0,
                 buffering = true,
                 ended = false,
@@ -270,7 +273,7 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
         val target = seconds.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: return
         player.command("seek", MpvConfig.secondsOptionValue((target * 1000.0).roundToLong()), "absolute")
         timePosGate.reset(target)
-        _state.update { it.copy(positionSeconds = target) }
+        _positionSeconds.value = target
     }
 
     override fun selectSubtitleTrack(id: Int?) {

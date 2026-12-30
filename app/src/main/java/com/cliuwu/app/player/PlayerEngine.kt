@@ -6,7 +6,6 @@ import kotlinx.coroutines.flow.StateFlow
 data class EngineState(
     val ready: Boolean = false,
     val paused: Boolean = true,
-    val positionSeconds: Double = 0.0,
     val durationSeconds: Double = 0.0,
     val buffering: Boolean = false,
     val ended: Boolean = false,
@@ -20,6 +19,7 @@ data class EngineState(
 
 interface PlayerEngine {
     val state: StateFlow<EngineState>
+    val positionSeconds: StateFlow<Double>
     val canRetry: Boolean get() = true
 
     fun load(url: String, options: MpvOptions, slang: String?)

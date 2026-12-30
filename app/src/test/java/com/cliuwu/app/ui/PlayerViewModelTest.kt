@@ -118,10 +118,10 @@ class PlayerViewModelTest {
         val store = FakeResumeStore(initialPositionMs = 0L)
         val viewModel = createViewModel(engine = engine, store = store)
 
+        engine.setPositionOnly(3.0)
         engine.stateValue = EngineState(
             ready = true,
             paused = false,
-            positionSeconds = 3.0,
             durationSeconds = 100.0,
         )
 
@@ -143,10 +143,10 @@ class PlayerViewModelTest {
         val store = FakeResumeStore(initialPositionMs = 0L)
         val viewModel = createViewModel(engine = engine, store = store)
 
+        engine.setPositionOnly(30.5)
         engine.stateValue = EngineState(
             ready = true,
             paused = false,
-            positionSeconds = 30.5,
             durationSeconds = 600.0,
         )
 
@@ -164,10 +164,10 @@ class PlayerViewModelTest {
         val store = FakeResumeStore(initialPositionMs = 120_000L)
         val viewModel = createViewModel(engine = engine, store = store)
 
+        engine.setPositionOnly(580.0)
         engine.stateValue = EngineState(
             ready = true,
             paused = false,
-            positionSeconds = 580.0,
             durationSeconds = 600.0,
         )
 
@@ -182,10 +182,10 @@ class PlayerViewModelTest {
         val engine = FakeEngine()
         val viewModel = createViewModel(engine = engine)
 
+        engine.setPositionOnly(45.0)
         engine.stateValue = EngineState(
             ready = false,
             paused = true,
-            positionSeconds = 45.0,
             durationSeconds = 600.0,
             errorMessage = "Lỗi phát video: stream failed",
         )
@@ -233,10 +233,10 @@ class PlayerViewModelTest {
             },
         )
 
+        engine.setPositionOnly(600.0)
         engine.stateValue = EngineState(
             ready = true,
             paused = false,
-            positionSeconds = 600.0,
             durationSeconds = 600.0,
         )
         engine.stateValue = engine.stateValue.copy(ended = true, paused = true)
@@ -247,10 +247,10 @@ class PlayerViewModelTest {
         assertEquals("tt1:1:1", resolverArg?.videoId)
         assertTrue(library.completed.contains("tt1:1:1"))
 
+        engine.setPositionOnly(0.0)
         engine.stateValue = EngineState(
             ready = true,
             paused = false,
-            positionSeconds = 0.0,
             durationSeconds = 600.0,
         )
         assertTrue(library.started.contains("tt1:1:2"))
@@ -273,10 +273,10 @@ class PlayerViewModelTest {
             },
         )
 
+        engine.setPositionOnly(600.0)
         engine.stateValue = EngineState(
             ready = true,
             paused = false,
-            positionSeconds = 600.0,
             durationSeconds = 600.0,
         )
         engine.stateValue = engine.stateValue.copy(ended = true, paused = true)
@@ -293,10 +293,10 @@ class PlayerViewModelTest {
         val library = FakeLibrary()
         val viewModel = createViewModel(engine = engine, library = library)
 
+        engine.setPositionOnly(30.5)
         engine.stateValue = EngineState(
             ready = true,
             paused = false,
-            positionSeconds = 30.5,
             durationSeconds = 600.0,
         )
         assertTrue(library.started.contains("tt1:1:1"))
@@ -321,10 +321,10 @@ class PlayerViewModelTest {
             initialSelection = initial,
             resolveNext = { resolverResult.await() },
         )
+        engine.setPositionOnly(600.0)
         engine.stateValue = EngineState(
             ready = true,
             paused = true,
-            positionSeconds = 600.0,
             durationSeconds = 600.0,
             ended = true,
         )
@@ -346,10 +346,10 @@ class PlayerViewModelTest {
         val store = FakeResumeStore()
         val viewModel = createViewModel(engine = engine, library = library, store = store)
 
+        engine.setPositionOnly(580.0)
         engine.stateValue = EngineState(
             ready = true,
             paused = false,
-            positionSeconds = 580.0,
             durationSeconds = 600.0,
         )
         engine.stateValue = engine.stateValue.copy(paused = true)
@@ -365,16 +365,39 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun positionFlowUpdatesWithoutEmittingControlState() {
+        val engine = FakeEngine()
+        val library = FakeLibrary()
+        val store = FakeResumeStore()
+        val viewModel = createViewModel(engine = engine, library = library, store = store)
+        engine.setPositionOnly(30.0)
+        engine.stateValue = EngineState(
+            ready = true,
+            paused = false,
+            durationSeconds = 600.0,
+        )
+        val stateBefore = viewModel.engineState.value
+
+        engine.setPositionOnly(42.5)
+        assertEquals(42.5, viewModel.positionSeconds.value, 0.0)
+        assertEquals(stateBefore, viewModel.engineState.value)
+
+        viewModel.pause()
+        assertEquals(42_500L, store.saved.last().second)
+        assertEquals(42_500L, library.progress.last().second)
+    }
+
+    @Test
     fun seekBelowResumeThresholdClearsResumeAndLibraryProgress() {
         val engine = FakeEngine()
         val library = FakeLibrary()
         val store = FakeResumeStore(initialPositionMs = 120_000L)
         val viewModel = createViewModel(engine = engine, library = library, store = store)
 
+        engine.setPositionOnly(120.0)
         val ready = EngineState(
             ready = true,
             paused = true,
-            positionSeconds = 120.0,
             durationSeconds = 600.0,
         )
         engine.stateValue = ready
@@ -391,10 +414,10 @@ class PlayerViewModelTest {
         val store = FakeResumeStore()
         val viewModel = createViewModel(engine = engine, library = library, store = store)
 
+        engine.setPositionOnly(30.0)
         engine.stateValue = EngineState(
             ready = true,
             paused = false,
-            positionSeconds = 30.0,
             durationSeconds = 600.0,
         )
         assertEquals(0, library.progress.size)
@@ -410,7 +433,7 @@ class PlayerViewModelTest {
         mainDispatcher.scheduler.runCurrent()
         assertEquals(30_000L, library.progress.single().second)
 
-        engine.stateValue = engine.stateValue.copy(positionSeconds = 40.0)
+        engine.setPositionOnly(40.0)
         viewModel.pause()
         assertEquals(40_000L, library.progress.last().second)
         assertEquals(40_000L, store.saved.last().second)
@@ -422,28 +445,28 @@ class PlayerViewModelTest {
         val library = FakeLibrary()
         val viewModel = createViewModel(engine = engine, library = library)
 
+        engine.setPositionOnly(580.0)
         engine.stateValue = EngineState(
             ready = true,
             paused = false,
-            positionSeconds = 580.0,
             durationSeconds = 600.0,
         )
         engine.stateValue = engine.stateValue.copy(paused = true)
         assertEquals(listOf("tt1:1:1"), library.completed)
 
+        engine.setPositionOnly(50.0)
         engine.stateValue = EngineState(
             ready = true,
             paused = false,
-            positionSeconds = 50.0,
             durationSeconds = 600.0,
         )
         engine.stateValue = engine.stateValue.copy(paused = true)
         assertTrue(library.progress.any { it.first == "tt1:1:1" && it.second == 50_000L })
 
+        engine.setPositionOnly(600.0)
         engine.stateValue = engine.stateValue.copy(
             paused = true,
             ended = true,
-            positionSeconds = 600.0,
         )
         assertEquals(listOf("tt1:1:1", "tt1:1:1"), library.completed)
     }
@@ -452,10 +475,10 @@ class PlayerViewModelTest {
     fun playAndPauseAreIdempotentAndPlayReplaysEnded() {
         val engine = FakeEngine()
         val viewModel = createViewModel(engine = engine)
+        engine.setPositionOnly(20.0)
         engine.stateValue = EngineState(
             ready = true,
             paused = true,
-            positionSeconds = 20.0,
             durationSeconds = 600.0,
         )
 
@@ -467,10 +490,10 @@ class PlayerViewModelTest {
         viewModel.pause()
         assertEquals(listOf(false, true), engine.pauseCalls)
 
+        engine.setPositionOnly(600.0)
         engine.stateValue = engine.stateValue.copy(
             paused = true,
             ended = true,
-            positionSeconds = 600.0,
         )
         viewModel.play()
         assertEquals(2, engine.loadCalls)
@@ -483,11 +506,11 @@ class PlayerViewModelTest {
         val store = FakeResumeStore(initialPositionMs = 120_000L)
         val viewModel = createViewModel(engine = engine, store = store)
 
+        engine.setPositionOnly(600.0)
         engine.stateValue = EngineState(
             ready = true,
             paused = true,
             ended = true,
-            positionSeconds = 600.0,
             durationSeconds = 600.0,
         )
         viewModel.togglePlay()
@@ -537,10 +560,10 @@ class PlayerViewModelTest {
                 next
             },
         )
+        engine.setPositionOnly(30.5)
         engine.stateValue = EngineState(
             ready = true,
             paused = false,
-            positionSeconds = 30.5,
             durationSeconds = 600.0,
         )
 
@@ -572,10 +595,10 @@ class PlayerViewModelTest {
             autoPlayNext = flowOf(false),
             resolveNext = { pending.await() },
         )
+        engine.setPositionOnly(590.0)
         engine.stateValue = EngineState(
             ready = true,
             paused = false,
-            positionSeconds = 590.0,
             durationSeconds = 600.0,
         )
 
@@ -629,10 +652,10 @@ class PlayerViewModelTest {
             autoPlayNext = flowOf(false),
             resolveNext = { pending.await() },
         )
+        engine.setPositionOnly(30.5)
         engine.stateValue = EngineState(
             ready = true,
             paused = false,
-            positionSeconds = 30.5,
             durationSeconds = 600.0,
         )
 
@@ -640,7 +663,7 @@ class PlayerViewModelTest {
         assertTrue(viewModel.nextEpisodeLoading.value)
         assertNull(viewModel.nextEpisodeError.value)
 
-        engine.stateValue = engine.stateValue.copy(positionSeconds = 60.5)
+        engine.setPositionOnly(60.5)
         pending.complete(next)
 
         assertFalse(viewModel.nextEpisodeLoading.value)
@@ -921,10 +944,10 @@ class PlayerViewModelTest {
             },
         )
 
+        engine.setPositionOnly(600.0)
         engine.stateValue = EngineState(
             ready = true,
             paused = false,
-            positionSeconds = 600.0,
             durationSeconds = 600.0,
             ended = true,
         )
@@ -1036,10 +1059,18 @@ class PlayerViewModelTest {
     private class FakeEngine : PlayerEngine {
         private val mutableState = MutableStateFlow(EngineState())
         override val state: StateFlow<EngineState> = mutableState
+        private val mutablePosition = MutableStateFlow(0.0)
+        override val positionSeconds: StateFlow<Double> = mutablePosition
 
         var stateValue: EngineState
             get() = mutableState.value
-            set(value) { mutableState.value = value }
+            set(value) {
+                mutableState.value = value
+            }
+
+        fun setPositionOnly(seconds: Double) {
+            mutablePosition.value = seconds
+        }
 
         var retryable = true
         override val canRetry: Boolean get() = retryable
@@ -1061,10 +1092,10 @@ class PlayerViewModelTest {
             loadedUrl = url
             loadedOptions = options
             loadedSlang = slang
+            mutablePosition.value = options.startSeconds ?: 0.0
             stateValue = EngineState(
                 ready = false,
                 paused = true,
-                positionSeconds = options.startSeconds ?: 0.0,
                 buffering = true,
             )
         }
@@ -1086,6 +1117,7 @@ class PlayerViewModelTest {
 
         override fun seekTo(seconds: Double) {
             seeks += seconds
+            mutablePosition.value = seconds
         }
 
         override fun selectSubtitleTrack(id: Int?) {

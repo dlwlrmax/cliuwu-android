@@ -1016,9 +1016,9 @@ pending.
   automated Compose tests.
 - mpv config/scripts apply on next player open; live reload while playing is
   not implemented.
-- `gradle.properties` parallel/build-cache flags are verified by successful
-  full builds; configuration cache remains disabled pending taskGraph/custom
-  task compatibility testing.
+- `gradle.properties` parallel/build-cache and configuration-cache flags are
+  verified by successful full builds and configuration-cache reuse
+  (`/tmp/opencode/perf-oracle3-reuse2.log`).
 
 
 ## Settings: subtitle appearance and default speed
@@ -1076,3 +1076,29 @@ pending.
   avoid any PlayerScreen recomposition; in-memory TTL cache for public
   manifests/catalog; preload Detail streams/artwork; enable Gradle configuration
   cache after checking custom task compatibility.
+
+## Player position flow split and build cache (v0.1.9)
+
+- `PlayerEngine.positionSeconds` is now a separate `StateFlow<Double>`; mpv
+  `time-pos` updates and optimistic seeks publish only to it, not `EngineState`.
+  `PlayerScreen` isolates timeline slider/time label in `PlayerTimeline`, so
+  control overlays and player body no longer recompose on position ticks.
+- `PlayerViewModel` reads `engine.positionSeconds` for seek/pause/save/back
+  persistence; test `positionFlowUpdatesWithoutEmittingControlState` verifies
+  control state does not emit while resume/library still save the new position.
+- Added `org.gradle.configuration-cache=true`; full test/lint/debug/release run
+  stored configuration-cache entry and passed (223 JVM tests, lint 0 errors / 20
+  warnings, `/tmp/opencode/perf-split-final.log`); emulator connected 7/7
+  (`/tmp/opencode/perf-split-connected.log`).
+- Remaining: TTL in-memory cache for public catalog requests; Detail stream and
+  artwork prefetch.
+- Oracle follow-up: removed duplicate `EngineState.positionSeconds` (no stale
+  field); `FakeEngine` updates position explicitly on load/seek and state edits
+  no longer reset it; configuration-cache release guard moved to an execution
+  task `validateReleaseSigning` wired to release tasks, verified cache reuse
+  (`Reusing configuration cache`, `validateReleaseSigning` executed) and release
+  failure without `keystore.properties` (`/tmp/opencode/perf-oracle3-nokeystore.log`);
+  opt-in debug signing passes (`/tmp/opencode/perf-oracle3-optin.log`).
+  Final verification: 223 JVM tests, lint 0 errors / 20 warnings, emulator
+  connected 7/7 (`/tmp/opencode/perf-oracle3-final.log`,
+  `/tmp/opencode/perf-oracle3-connected.log`).
