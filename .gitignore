@@ -10,5 +10,6 @@
 .kotlin/
 app/build/
 keystore.properties
+default-addons.local.json
 *.jks
 *.keystore

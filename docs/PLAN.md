@@ -221,3 +221,38 @@ ANDROID_SERIAL=GYZSKNJJTCUWEUPJ ./gradlew :app:connectedDebugAndroidTest --conso
   the same live release APK over `0.0.9` succeeded (versionCode 100/versionName
   0.1.0); app launch showed Addons updater card `Phiên bản hiện tại 0.1.0` and
   `Đã là bản mới nhất.`.
+
+## Default addons (done)
+
+- `DefaultAddons.parse`/`parseResult`: accepts raw URL arrays or Stremio
+  `{"items":[...]}` config, supports string or `{url, disabled}` entries, skips
+  disabled entries, normalizes/dedupes URLs, and reports malformed JSON,
+  missing `items`, and invalid-entry counts for logging.
+- `DefaultAddonSeeder`: existing installs with addons and no prior seeding state
+  mark seeded and skip; partial seeds and failed defaults retry on later launches
+  up to 3 attempts before becoming terminal; processed URLs are skipped so user
+  removals stick; valid empty configs mark seeded while malformed configs log
+  and return before seeding; cancellation propagates; bookkeeping failures are
+  isolated after successful installs; `default_addons_seeded` is written only
+  after every default is installed or terminally resolved. `AppContainer` logs
+  config and per-addon failures without token URLs.
+- HomeScreen debounce was removed after review because sequential network
+  fetches exceed a fixed delay, so it did not prevent seeding-induced catalog
+  reloads; batching/signaling seeding completion remains a follow-up if needed.
+- Gradle uses `androidComponents.onVariants` with a typed generated-resource
+  task. It reads `-Pcliuwu.defaultAddonsFile`, then ignored root
+  `default-addons.local.json`, then committed
+  `app/src/main/default-addons.json` (Cinemeta, Anime Kitsu, OpenSubtitles v3).
+  Personal local override includes the five selected defaults from
+  `~/.config/stremio-cliuwu/addons.json` (Cinemeta, Anime Kitsu, OpenSubtitles
+  v3, AIOStreams Local, Stremio Community Subtitles); token-bearing files stay
+  out of Git and public releases.
+- Oracle review findings fixed (fallback path, existing-install skip,
+  cancelled and logged failures, processed/terminal retry semantics, parse
+  diagnostics, generated resource wiring, tests). Follow-up review fixed
+  partial-seed retry when other defaults already succeeded due to existing
+  addons, valid empty configs, and post-install bookkeeping isolation.
+- Verified: 172 JVM tests pass; lint 0 errors / 20 warnings; debug + release APK
+  built. Clean no-local-override fallback verified with public 3-addon template.
+  Remaining: AIOStreams Local is Tailscale-private so CPH1912 seeded only 4 of 5
+  defaults; M15 has Tailscale and must be smoke-tested separately.

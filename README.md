@@ -95,3 +95,18 @@ keystore outside the repo):
 
 For the single-ABI slim APK used on phones, add
 `-Pcliuwu.targetAbi=arm64-v8a`.
+
+## Default addons
+
+On first launch the app seeds `app/src/main/default-addons.json` through
+`DefaultAddonSeeder`. Existing installations with addons and no prior seeding
+state skip seeding; partial seeds and failed defaults retry on later launches
+up to three attempts, and already processed URLs are never reinstalled, so user
+removals stick. The committed
+template contains only public addons (Cinemeta, Anime Kitsu, OpenSubtitles v3).
+A personal build can place an ignored
+`default-addons.local.json` at the repo root (or pass
+`-Pcliuwu.defaultAddonsFile=...`) to bake in the addon URLs from a locally
+configured Stremio/streamio-cliuwu `addons.json`; that file accepts either URL
+strings or Stremio `{"items":[{"url":...,"disabled":false}]}` objects and is
+never committed because URLs may contain private debrid tokens.

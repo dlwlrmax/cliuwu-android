@@ -1,4 +1,10 @@
 import java.util.Properties
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -94,6 +100,17 @@ if (targetAbi != null && targetAbi !in allowedAbis) {
     throw GradleException("Unsupported cliuwu.targetAbi: $targetAbi")
 }
 
+val defaultAddonsOverride = providers.gradleProperty("cliuwu.defaultAddonsFile").orNull?.takeIf { it.isNotBlank() }
+val defaultAddonsSource = defaultAddonsOverride?.let { rootProject.file(it) }
+    ?: rootProject.file("default-addons.local.json").takeIf { it.isFile }
+    ?: layout.projectDirectory.file("src/main/default-addons.json").asFile
+if (!defaultAddonsSource.isFile) {
+    throw GradleException("Default addons file not found: ${defaultAddonsSource.absolutePath}")
+}
+val generateDefaultAddonsRes = tasks.register<GenerateDefaultAddonsRes>("generateDefaultAddonsRes") {
+    sourceFile.set(defaultAddonsSource)
+}
+
 android {
     namespace = "com.cliuwu.app"
     compileSdk = 36
@@ -150,6 +167,31 @@ android {
                 (allowedAbis - abi).forEach { excluded -> excludes += "lib/$excluded/**" }
             }
         }
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.res?.addGeneratedSourceDirectory(
+            generateDefaultAddonsRes,
+            GenerateDefaultAddonsRes::outputDirectory,
+        )
+    }
+}
+
+abstract class GenerateDefaultAddonsRes : DefaultTask() {
+    @get:InputFile
+    abstract val sourceFile: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val root = outputDirectory.get().asFile
+        if (root.exists()) root.deleteRecursively()
+        val raw = root.resolve("raw").apply { mkdirs() }
+        sourceFile.get().asFile.copyTo(raw.resolve("default_addons.json"), overwrite = true)
     }
 }
 

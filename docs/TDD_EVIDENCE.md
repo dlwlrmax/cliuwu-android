@@ -723,3 +723,66 @@ handling; added regression tests and `AppUpdaterInstrumentedTest`.
   without such a handler is covered by production catch but not device-tested.
 - Updater trusts GitHub TLS and release asset SHA-256; no silent install or
   background auto-install.
+
+# TDD Evidence — Default addons seeding
+
+## RED / GREEN
+
+- Added `DefaultAddonsTest` and `DefaultAddonSeederTest` before implementation;
+  RED failed compiling unresolved `DefaultAddons`/`DefaultAddonSeeder`
+  (`/tmp/opencode/default-addons-red.log`).
+- GREEN targeted run after implementing parser/seeder/preferences/resource
+  generation passed (`/tmp/opencode/default-addons-green.log`,
+  `/tmp/opencode/default-addons-green2.log`).
+- Stremio object-item parsing (`{"items":[{"url":...,"disabled":false}]}` and
+  disabled skip) added after inspecting the real `addons.json`; targeted test
+  rerun passed.
+
+## Guarantee table
+
+| Guarantee | Test / evidence |
+| --- | --- |
+| URL array, object `items`, disabled skip, normalization/dedupe, malformed JSON, malformed config diagnostics, invalid-entry count | `DefaultAddonsTest` (5 tests) |
+| Sequential install, partial-seed retry with existing addons, existing-install skip, valid-empty config, cancellation propagation, processed URL skip, terminal failure, bookkeeping failure isolation, mark seeded | `DefaultAddonSeederTest` (7 tests) |
+| Private override ignored; committed template has only public addons | `.gitignore` check + `app/src/main/default-addons.json` |
+| Typed generated-resource task with local override/public fallback | `GenerateDefaultAddonsRes` via `androidComponents.onVariants`; clean fallback build verified `app/src/main/default-addons.json` gives 3 items |
+| Existing install with addons does not reseed; user-removed defaults are not resurrected | seeder tests + DataStore processed keys |
+| Seed failures logged redacted and bounded by attempts | `DefaultAddonSeeder` tests + `AppContainer` logging (no token URL in logs) |
+
+## Verification
+
+Oracle review findings were fixed before this evidence run: fallback path
+`app/src/main/default-addons.json`, existing-install skip, cancellation
+propagation, redacted failure logs, processed/attempt tracking with bounded
+retries, parse diagnostics, typed variant resource wiring, and tests. Follow-up
+oracle review found and we fixed: partial seeds must retry despite existing
+partial addons (`hasPriorSeedState`), valid empty configs mark seeded while
+malformed configs skip seeding, and bookkeeping failures no longer turn a
+successful install into a retry loop; Home reload debounce was removed because
+it did not actually batch network-fetched inserts.
+
+`./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease --console=plain`
+(with ignored local override temporarily moved aside to verify clean fallback)
+exited 0 (`/tmp/opencode/default-addons-oracle-final.log`): 171 JVM tests, 0
+failures/errors/skipped; lint 0 errors / 20 warnings (dependency-version
+notices + pre-existing `ObsoleteSdkInt`). After the follow-up fixes, targeted
+`DefaultAddonsTest`/`DefaultAddonSeederTest` passed
+(`/tmp/opencode/default-addons-oracle2-green.log`); full verification rerun is
+recorded below. With local override present, personal
+build contains the five selected `stremio-cliuwu` addons (Cinemeta, Anime
+Kitsu, OpenSubtitles v3, AIOStreams Local, Stremio Community Subtitles); public
+template stays token-free with three public addons.
+
+Live smoke on CPH1912 API 27 fresh install seeded 4 of 5 defaults; AIOStreams
+Local is Tailscale-private and unreachable from that phone. Seeder failed and
+logged it without exposing the token. M15 Tailscale device smoke remains
+pending.
+
+Follow-up full verification after partial-seed/empty-config/bookkeeping fixes:
+`./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease --console=plain`
+exited 0 (`/tmp/opencode/default-addons-oracle2-final.log`): 172 JVM tests, 0
+failures/errors/skipped; lint 0 errors / 20 warnings (dependency notices +
+pre-existing `ObsoleteSdkInt`). Personal arm64 release APK
+(`/tmp/opencode/cliuwu-0.1.1-arm64-personal.apk`, versionName 0.1.1,
+versionCode 101) includes the five selected defaults; public fallback template
+contains three public addons.
