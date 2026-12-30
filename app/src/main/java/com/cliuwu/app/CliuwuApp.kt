@@ -158,7 +158,10 @@ fun CliuwuApp(container: AppContainer) {
                 )
             }
             composable("addons") {
-                AddonsScreen(repository = container.addonRepository)
+                AddonsScreen(
+                    repository = container.addonRepository,
+                    updater = container.appUpdater,
+                )
             }
             composable(
                 route = "detail/{type}/{mediaId}?videoId={videoId}",

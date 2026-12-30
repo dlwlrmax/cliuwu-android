@@ -610,3 +610,82 @@ Oracle follow-up review found 1 High, 2 Medium, 1 Low; all fixed:
 - Release build uses `isMinifyEnabled = false`; release fails when signing
   properties/keystore are absent unless local smoke builds explicitly pass
   `-Pcliuwu.allowDebugReleaseSigning=true`.
+
+# TDD Evidence — GitHub self-update
+
+## RED / GREEN
+
+- RED (initial): targeted `./gradlew :app:testDebugUnitTest --tests
+  'com.cliuwu.app.data.update.*'` failed at compilation with unresolved update
+  APIs (`/tmp/opencode/update-red.log`).
+- GREEN (initial): updater models/client/downloader/installer implemented;
+  targeted run passed (`/tmp/opencode/update-green4.log`).
+- RED (oracle hardening): new redirect/ABI/cap/validation tests failed before
+  implementation (`/tmp/opencode/update-oracle-red.log`).
+- GREEN (oracle hardening): targeted update tests pass, 32 tests
+  (`/tmp/opencode/update-oracle2-green.log`).
+- Full run after oracle fixes: `./gradlew :app:testDebugUnitTest :app:lintDebug
+  :app:assembleDebug :app:assembleRelease --console=plain` exited 0
+  (`/tmp/opencode/update-oracle-final.log`); 160 JVM tests, 0 failures/errors/
+  skipped; lint 0 errors / 20 warnings (19 dependency-version notices +
+  pre-existing `ObsoleteSdkInt`).
+- Instrumented: `ANDROID_SERIAL=GYZSKNJJTCUWEUPJ ./gradlew
+  :app:connectedDebugAndroidTest --console=plain` exited 0, 5 tests on CPH1912
+  Android 8.1 API 27 (`/tmp/opencode/update-oracle-connected2.log`), including
+  new `AppUpdaterInstrumentedTest` FileProvider cache-path and outside-file
+  rejection tests. Initial connected run failed only because a release-signed
+  app was still installed (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`); uninstalled
+  old test install and reran green.
+- Follow-up oracle verification: two residual findings fixed. `withValidatedGet`
+  now cancels the OkHttp call immediately when the job enters cancelling state
+  via an unconfined cancellation watcher (not only on completion), with a
+  stalled-body cancellation test; `AppUpdateCard` error branch now retains the
+  install action when an APK was already downloaded.
+- Build configuration validation: invalid `cliuwu.versionName=0.1.100` and
+  `cliuwu.versionCode=abc` both fail Gradle configuration exit 1
+  (`/tmp/opencode/update-version-invalid.log`,
+  `/tmp/opencode/update-vcode-invalid.log`).
+
+## Guarantee table
+
+| Guarantee | Test / evidence |
+| --- | --- |
+| Semver comparison; versionName parse | `UpdateCoreTest` (8 tests) |
+| Public release API parsing, headers, 404/draft/prerelease => up-to-date, error mapping, malformed JSON, oversized chunked response, validated redirects | `GitHubUpdateClientTest` (13 tests) |
+| Asset URL allowlist, strict HTTPS host/port/credentials, traversal/encoded dot-segment rejection, redirect host allowlist | `UpdateCoreTest` |
+| ABI token selection, universal fallback, x86 vs x86_64, arm64 asset rejected on x86_64, malformed unrelated asset ignored | `UpdateCoreTest` |
+| Size cap and zero-byte rejection | `UpdateCoreTest` |
+| SHA-256 parsing/sidecar, streaming download/progress, hash mismatch rejection, oversized/chunked download, sidecar cap, redirect rejection, unsafe sidecar URL rejection, cancellation (including stalled body read) call cancel + partial cleanup | `UpdateDownloaderTest` (11 tests) |
+| FileProvider exposes only `cache/updates`, outside file rejected, installer rejects outside updates directory | `AppUpdaterInstrumentedTest` on CPH1912 |
+| Invalid/overflow version name/code fails configuration | Gradle exit 1 logs above |
+| Target-ABI slim release build has only arm64-v8a native libs, version 0.1.1/code 101 | `aapt2 dump badging` + `unzip -l` on release APK (37 MB) |
+| Release workflow YAML parses; two-job least-privilege structure; pinned actions | `python3` YAML parse; static inspect |
+
+## Oracle review fixes
+
+Read-only oracle review of updater raised: redirect validation bypass, workflow
+signing/write-token exposure, versionCode collision/overflow, unbounded API
+body buffering, unknown-source settings launch crash, sidecar buffering after
+length check, x86 substring ABI mismatch, malformed unrelated asset blocking
+selection, blocking OkHttp calls ignoring cancellation, and evidence/test gaps.
+Fixes: manual bounded redirects with per-hop allowlist and redirects disabled;
+workflow split build (read-only, tests before secrets) and publish
+(`contents: write`), actions pinned to SHAs, checkout credentials not persisted;
+strict version property validation; bounded streaming response reader; sidecar
+streaming cap; token-based ABI matching; selected asset validated after
+selection; cancellation-aware OkHttp calls with `.part` cleanup; launch failure
+handling; added regression tests and `AppUpdaterInstrumentedTest`.
+
+## Coverage / gaps
+
+- Covered at JVM level: update policy, API client with MockWebServer,
+  downloader streaming/hash/cleanup/caps/cancellation/redirects, ABI/URL
+  validation, selected-asset validation. Instrumented on CPH1912: FileProvider
+  cache-path scoping, outside-file rejection, installer path validation.
+- Not yet verified: live GitHub release discovery, actual Actions release run,
+  on-device download/install-permission prompt, and upgrade-over-installed-
+  release signature check (needs repository secrets and a tagged GitHub
+  release). AppUpdater gallery/unknown-source Settings intent on a device
+  without such a handler is covered by production catch but not device-tested.
+- Updater trusts GitHub TLS and release asset SHA-256; no silent install or
+  background auto-install.

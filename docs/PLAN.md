@@ -164,3 +164,44 @@ ANDROID_SERIAL=GYZSKNJJTCUWEUPJ ./gradlew :app:connectedDebugAndroidTest --conso
 - GPL libmpv chỉ ổn vì app cá nhân, không phân phối.
 - Addon bên thứ ba có thể trả JSON lệch spec; parser dùng `ignoreUnknownKeys` và
   default an toàn.
+
+## GitHub self-update (done)
+
+- `data/update/`: `UpdateVersion` semver parsing/comparison, strict asset URL
+  (HTTPS GitHub port 443, no credentials, exact repo download prefix, no
+  traversal/encoded dot segments), redirect validation allowlist
+  (`github.com`/`api.github.com`/`*.githubusercontent.com`), bounded manual
+  redirects (max 3, redirects disabled in OkHttp), ABI token-aware asset
+  selection (device ABI, then universal; x86 does not match x86_64; rejects
+  arm64-only release on x86_64), selected-asset validation only, size cap
+  300 MiB, SHA-256 parsing, GitHub client (public release API with bounded
+  response body; 404/draft/prerelease => up to date; release asset `digest` or
+  `<apk>.sha256` sidecar required), streaming downloader with capped sidecar,
+  cancellation-aware OkHttp calls (prompt cancel during stalled body reads), `.part` cleanup and hash verification, and
+  installer (`AppUpdater`) with cache-only FileProvider path, canonical parent
+  check, and explicit unknown-source permission flow with launch-failure
+  handling.
+- `AppUpdateCard` on Addons screen: auto-check, release notes/version/size,
+  download progress, install prompt or permission settings, error/retry.
+- Build: `buildConfig` enabled; optional `-Pcliuwu.versionName`,
+  `-Pcliuwu.versionCode`, `-Pcliuwu.targetAbi` (excludes non-target ABI native
+  libs); invalid/overflow version name/code fails configuration (minor/patch
+  0..99, derived code in `1..2100000000`); `jniLibs.useLegacyPackaging = true`
+  keeps slim APK compressed.
+- `.github/workflows/release.yml`: tag `vX.Y.Z` runs in two jobs. Read-only
+  build job validates strict numeric tag/versionCode, runs JVM tests before
+  signing material is written, materializes secrets into ignored
+  `keystore.properties`, builds signed arm64-v8a release, writes `.sha256`
+  sidecar, uploads artifacts; separate publish job has `contents: write` and
+  creates the release. Actions pinned to commit SHAs; checkout credentials not
+  persisted; globals read-only.
+- Verified: 160 JVM tests pass (0 failures/errors/skipped), lint 0 errors / 20
+  warnings (19 dependency-version notices + pre-existing `ObsoleteSdkInt`),
+  combined test/lint/debug/release run exit 0 (`/tmp/opencode/update-oracle-final.log`),
+  update subset 32 tests pass, invalid version properties fail, workflow YAML
+  parses, 5 connected instrumentation tests pass on CPH1912 Android 8.1 API 27
+  (`/tmp/opencode/update-oracle-connected2.log`) including FileProvider path and
+  installer path rejection. Target ABI arm64-only release APK 37 MB with
+  versionCode 101/versionName 0.1.1. Update check/download/install not yet
+  verified against a live GitHub release or on-device install prompt; GitHub
+  secrets and tag release still need setup.

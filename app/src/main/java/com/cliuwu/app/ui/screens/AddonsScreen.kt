@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cliuwu.app.data.repository.AddonRepository
 import com.cliuwu.app.data.repository.InstalledAddon
+import com.cliuwu.app.data.update.AppUpdater
+import com.cliuwu.app.ui.components.AppUpdateCard
 import com.cliuwu.app.ui.components.EmptyHint
 import com.cliuwu.app.ui.theme.Border
 import com.cliuwu.app.ui.theme.Elevated
@@ -87,7 +89,10 @@ private const val TORRENTIO_MANIFEST = "https://torrentio.strem.fun/manifest.jso
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddonsScreen(repository: AddonRepository) {
+fun AddonsScreen(
+    repository: AddonRepository,
+    updater: AppUpdater,
+) {
     val addonsFlow = remember(repository) { repository.observeAddons() }
     val addons by addonsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
@@ -237,6 +242,9 @@ fun AddonsScreen(repository: AddonRepository) {
                         }
                     },
                 )
+            }
+            item {
+                AppUpdateCard(updater)
             }
             item {
                 SyncRow()

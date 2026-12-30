@@ -50,6 +50,50 @@ gradle.taskGraph.whenReady {
     }
 }
 
+val (releaseVersionName, derivedVersionCode) = run {
+    val raw = providers.gradleProperty("cliuwu.versionName").orNull
+    if (raw == null || raw.isBlank()) {
+        "0.1.0" to 100
+    } else {
+        val normalized = raw.removePrefix("v")
+        val match = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)$").matchEntire(normalized)
+            ?: throw GradleException("Invalid cliuwu.versionName '$raw': expected X.Y.Z")
+        val major = match.groupValues[1].toIntOrNull()
+        val minor = match.groupValues[2].toIntOrNull()
+        val patch = match.groupValues[3].toIntOrNull()
+        if (major == null || minor == null || patch == null ||
+            major < 0 || minor !in 0..99 || patch !in 0..99
+        ) {
+            throw GradleException(
+                "Invalid cliuwu.versionName '$raw': components must be numeric with minor/patch 0..99",
+            )
+        }
+        val code = major.toLong() * 10000L + minor * 100L + patch
+        if (code !in 1L..2_100_000_000L) {
+            throw GradleException("Invalid cliuwu.versionName '$raw': derived versionCode out of range")
+        }
+        normalized to code.toInt()
+    }
+}
+val releaseVersionCode = run {
+    val raw = providers.gradleProperty("cliuwu.versionCode").orNull
+    if (raw == null || raw.isBlank()) {
+        derivedVersionCode
+    } else {
+        val parsed = raw.toIntOrNull()
+            ?: throw GradleException("Invalid cliuwu.versionCode '$raw': expected integer")
+        if (parsed !in 1..2_100_000_000) {
+            throw GradleException("Invalid cliuwu.versionCode '$raw': expected 1..2100000000")
+        }
+        parsed
+    }
+}
+val targetAbi = providers.gradleProperty("cliuwu.targetAbi").orNull?.takeIf { it.isNotBlank() }
+val allowedAbis = setOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+if (targetAbi != null && targetAbi !in allowedAbis) {
+    throw GradleException("Unsupported cliuwu.targetAbi: $targetAbi")
+}
+
 android {
     namespace = "com.cliuwu.app"
     compileSdk = 36
@@ -58,8 +102,8 @@ android {
         applicationId = "com.cliuwu.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = releaseVersionCode
+        versionName = releaseVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -93,11 +137,18 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+        jniLibs {
+            useLegacyPackaging = true
+            targetAbi?.let { abi ->
+                (allowedAbis - abi).forEach { excluded -> excludes += "lib/$excluded/**" }
+            }
         }
     }
 }

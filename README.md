@@ -61,3 +61,37 @@ No adb device is currently attached; install/run on device is still untested.
    Surface lifecycle, `http-header-fields`, `sub-add`, resume position
 2. Phase 4: history/favorites/progress persistence, autoplay next episode
 3. Phase 5: polish, Android TV D-pad focus, release signing
+
+## GitHub self-update
+
+Phase 5 also includes an in-app updater that checks
+`https://api.github.com/repos/dlwlrmax/cliuwu-android/releases/latest` from the
+Addons screen. It offers only release APKs matching the device ABI
+(falling back to a universal APK), requires a SHA-256 digest or `<apk>.sha256`
+sidecar, downloads into app cache, verifies the hash, and opens Android's
+system installer prompt. Silent install is not attempted.
+
+Release automation is in `.github/workflows/release.yml` and runs on tags
+`vX.Y.Z` (for example `v0.1.1`). Configure repository secrets before pushing a
+tag:
+
+- `CLIUWU_KEYSTORE_BASE64` — base64-encoded release keystore
+- `CLIUWU_STORE_PASSWORD`
+- `CLIUWU_KEY_ALIAS`
+- `CLIUWU_KEY_PASSWORD`
+
+The workflow runs JVM tests before any signing secrets are written, builds an
+arm64-v8a release APK, writes its `.sha256` sidecar, and creates the GitHub
+release from a separate least-privilege publish job. The keystore must be the
+same one used for installed builds; a debug-signed or differently signed APK
+cannot update over a release build.
+
+Local release smoke build (requires ignored `keystore.properties` and the
+keystore outside the repo):
+
+```bash
+./gradlew :app:assembleRelease -Pcliuwu.versionName=0.1.1 -Pcliuwu.versionCode=101
+```
+
+For the single-ABI slim APK used on phones, add
+`-Pcliuwu.targetAbi=arm64-v8a`.
