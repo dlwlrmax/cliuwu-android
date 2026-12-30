@@ -11,6 +11,11 @@ data class EngineState(
     val buffering: Boolean = false,
     val ended: Boolean = false,
     val errorMessage: String? = null,
+    val audioTracks: List<PlayerTrack> = emptyList(),
+    val subtitleTracks: List<PlayerTrack> = emptyList(),
+    val selectedAudioId: Int? = null,
+    val selectedSubtitleId: Int? = null,
+    val speed: Double = 1.0,
 )
 
 interface PlayerEngine {
@@ -24,5 +29,8 @@ interface PlayerEngine {
     fun detachSurface()
     fun setPaused(paused: Boolean)
     fun seekTo(seconds: Double)
+    fun selectSubtitleTrack(id: Int?)
+    fun selectAudioTrack(id: Int)
+    fun setSpeed(speed: Double)
     fun release()
 }

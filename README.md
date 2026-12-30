@@ -4,7 +4,7 @@ Android client inspired by Stremio / stremio-cliuwu: addon-based catalogs and
 streams, library, and a Compose UI based on the OpenPencil mockup
 (`~/Documents/cliuwu-android-mockup`).
 
-Personal project. Android TV support is deferred to Phase 5.
+Personal project. Android TV layout/D-pad support, release signing, and GitHub self-update are implemented.
 
 ## Stack
 
@@ -17,24 +17,35 @@ Personal project. Android TV support is deferred to Phase 5.
 - Dark design tokens: Ink, Surface, Elevated, Ivory, Muted, Tungsten, Cached
 - Tests: JUnit + MockWebServer
 
-## Current state (Phase 2 done — data + addon UI wiring)
+## Current state
 
-- Addon manager: install by URL (Cinemeta/Torrentio presets), enable/disable,
-  reorder, remove; errors show redacted URLs
-- Real catalog data: Home rails, Discover type/search/genre/browse, Detail meta
-  + episodes grouped by season, stream picker aggregated across enabled addons
+- Addon manager: install by URL or preset, enable/disable, reorder, remove;
+  first-run default addons seeded from local/ignored build config; errors show
+  redacted URLs
+- Real catalog data: Home rails + Continue Watching rail, Discover
+  type/search/genre/browse, Detail metadata, grouped episodes, and stream picker
+  aggregated across enabled addons
 - Stream sheet groups by addon, filters by resolution/codec/Vietsub, marks
-  cached/playable sources, keeps per-stream embedded subtitles; selecting a
-  stream loads external subtitle addons using `videoHash`/`videoSize`
-- Addon data layer: manifest/catalog/meta/stream/subtitle models, tolerant JSON,
-  URL normalization, `AddonClient`, Room `addons` table, DataStore preferences
-- `CatalogRepository` with cancellable addon fetches, per-addon error isolation,
-  dedupe, meta fallback, all-sources-failure surfacing, per-stream subtitles
-- Playback selection survives configuration changes via `PlaybackViewModel`
-- Player screen is a placeholder showing selected source/subtitles; Library
-  shows Phase 4 empty states
-- Backup/device-transfer exclude the addon database (debrid URLs carry tokens)
-- No libmpv playback, no torrent engine, no history/favorites persistence yet
+  cached/playable sources; selecting a stream loads external subtitle addons
+  using `videoHash`/`videoSize`
+- Real libmpv playback: Surface lifecycle, per-file `http-header-fields`/
+  User-Agent, packaged CA bundle + `tls-ca-file`, capped `sub-add` subtitles
+  (8 tracks, preferred language selected), resume position, replay/retry,
+  single-flight loads, and error/timeout handling
+- Player controls: audio/subtitle track pickers, playback speed 0.5×–2×,
+  seek ±10s + slider, volume sheet, fullscreen/immersive orientation toggle,
+  manual next episode, and settings sheet; D-pad/media-key focus behavior
+- Library: Room-backed favorites, Continue Watching, watch history, progress
+  persistence/cleanup; next-episode autoplay with `bingeGroup` filtering
+  (last episode / failures stop cleanly) and resume after app restart
+- Android TV: leanback launcher + banner, wide-screen navigation rail, D-pad
+  focus rings, dedicated media play/pause keys
+- GitHub self-update: release check, ABI-aware APK selection, SHA-256
+  verification, bounded validated downloads, system installer handoff
+- Privacy: backup excludes Room DB (debrid URLs carry tokens); stream URLs,
+  headers, and subtitle URLs are never persisted
+- Not implemented: torrent/engine (`infoHash`/nzb), account sync, downloads tab,
+  podcast/trailer extras
 
 See [docs/PLAN.md](docs/PLAN.md) for goal, phases, and decisions, and
 [docs/TDD_EVIDENCE.md](docs/TDD_EVIDENCE.md) for test evidence.
@@ -52,8 +63,8 @@ export PATH="$JAVA_HOME/bin:$PATH"
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-SDK path lives in `local.properties` (gitignored) and points to `~/android-sdk`.
-No adb device is currently attached; install/run on device is still untested.
+SDK path lives in `local.properties` (gitignored) or `ANDROID_HOME`; release
+APKs are published from version tags (`vX.Y.Z`) via GitHub Actions.
 
 ## Next steps
 

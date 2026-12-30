@@ -4,6 +4,12 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.database.ContentObserver
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.view.SurfaceHolder
 import android.util.Log
 import android.view.KeyEvent
@@ -12,10 +18,15 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,8 +41,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -40,19 +55,25 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -77,6 +98,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cliuwu.app.data.formatTime
@@ -86,6 +110,8 @@ import com.cliuwu.app.data.repository.CatalogRepository
 import com.cliuwu.app.data.repository.PlaybackLibrary
 import com.cliuwu.app.data.repository.PlaybackSelection
 import com.cliuwu.app.player.MpvPlayerEngine
+import com.cliuwu.app.player.PlayerTrack
+import com.cliuwu.app.player.formatSpeed
 import com.cliuwu.app.ui.PlayerKeyCommand
 import com.cliuwu.app.ui.PlayerViewModel
 import com.cliuwu.app.ui.playerKeyCommand
@@ -95,6 +121,8 @@ import com.cliuwu.app.ui.theme.Ink
 import com.cliuwu.app.ui.theme.Ivory
 import com.cliuwu.app.ui.theme.Muted
 import com.cliuwu.app.ui.theme.Tungsten
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun PlayerScreen(
@@ -130,7 +158,8 @@ fun PlayerScreen(
         return
     }
 
-    val appContext = LocalContext.current.applicationContext
+    val context = LocalContext.current
+    val appContext = context.applicationContext
     val viewModel: PlayerViewModel = viewModel(
         key = "player:${selection.mediaType}:${selection.videoId}",
         factory = PlayerViewModel.factory(
@@ -148,7 +177,42 @@ fun PlayerScreen(
     val subtitleCount by viewModel.subtitleCount.collectAsStateWithLifecycle()
     val subtitleErrorCount by viewModel.subtitleErrorCount.collectAsStateWithLifecycle()
     val subtitlesLoading by viewModel.subtitlesLoading.collectAsStateWithLifecycle()
-    val activity = findActivity(LocalView.current.context)
+    val nextEpisodeLoading by viewModel.nextEpisodeLoading.collectAsStateWithLifecycle()
+    val nextEpisodeError by viewModel.nextEpisodeError.collectAsStateWithLifecycle()
+    val view = LocalView.current
+    val activity = findActivity(view.context)
+    var fullscreen by rememberSaveable { mutableStateOf(false) }
+    var openSheet by remember { mutableStateOf<PlayerSheet?>(null) }
+    LaunchedEffect(activity, fullscreen) {
+        activity?.requestedOrientation = if (fullscreen) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+    DisposableEffect(activity, view) {
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            activity?.window?.let { window ->
+                WindowCompat.getInsetsController(window, view)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+    DisposableEffect(activity, fullscreen, view) {
+        val window = activity?.window
+        if (window != null) {
+            val controller = WindowCompat.getInsetsController(window, view)
+            if (fullscreen) {
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose { }
+    }
     DisposableEffect(activity, state.ready, state.paused, state.ended) {
         val window = activity?.window
         val keepScreenOn = state.ready && !state.paused && !state.ended
@@ -165,8 +229,17 @@ fun PlayerScreen(
     }
 
     val handleBack = {
-        viewModel.onBack()
-        onBack()
+        if (fullscreen) {
+            fullscreen = false
+        } else {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            activity?.window?.let { window ->
+                WindowCompat.getInsetsController(window, view)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+            viewModel.onBack()
+            onBack()
+        }
     }
     BackHandler(onBack = handleBack)
 
@@ -257,10 +330,10 @@ fun PlayerScreen(
                 )
             }
             IconButton(
-                onClick = {},
+                onClick = { openSheet = PlayerSheet.SETTINGS },
                 modifier = Modifier.focusRing(CircleShape),
             ) {
-                Icon(Icons.Rounded.MoreVert, contentDescription = "Thêm", tint = Ivory)
+                Icon(Icons.Rounded.MoreVert, contentDescription = "Tùy chọn phát", tint = Ivory)
             }
         }
 
@@ -414,7 +487,10 @@ fun PlayerScreen(
                 )
             }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(
@@ -433,36 +509,77 @@ fun PlayerScreen(
                     )
                 }
                 IconButton(
-                    onClick = {},
-                    enabled = false,
+                    onClick = viewModel::playNextEpisode,
+                    enabled = activeSelection.nextEpisodes.isNotEmpty() && !nextEpisodeLoading,
                     modifier = Modifier.focusRing(CircleShape),
                 ) {
-                    Icon(Icons.Rounded.SkipNext, contentDescription = "Tập tiếp theo", tint = Muted)
+                    if (nextEpisodeLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = Ivory,
+                        )
+                    } else {
+                        Icon(
+                            Icons.Rounded.SkipNext,
+                            contentDescription = "Tập tiếp theo",
+                            tint = if (activeSelection.nextEpisodes.isNotEmpty()) Ivory else Muted,
+                        )
+                    }
                 }
                 IconButton(
-                    onClick = {},
-                    enabled = false,
+                    onClick = { openSheet = PlayerSheet.VOLUME },
                     modifier = Modifier.focusRing(CircleShape),
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = "Âm lượng", tint = Muted)
+                    Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = "Âm lượng", tint = Ivory)
                 }
-                Spacer(Modifier.weight(1f))
-                TextButtonLabel(if (subtitleCount > 0) "CC $subtitleCount" else "CC")
-                Spacer(Modifier.width(14.dp))
-                TextButtonLabel("1.0×")
-                IconButton(
-                    onClick = {},
-                    enabled = false,
-                    modifier = Modifier.focusRing(CircleShape),
+                Spacer(Modifier.width(8.dp))
+                val subtitleLabel = if (state.subtitleTracks.isNotEmpty()) {
+                    "CC ${state.subtitleTracks.size}"
+                } else {
+                    "CC"
+                }
+                TextButton(
+                    onClick = { openSheet = PlayerSheet.SUBTITLES },
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier.focusRing(RoundedCornerShape(50)),
                 ) {
-                    Icon(Icons.Rounded.Settings, contentDescription = "Cài đặt player", tint = Muted)
+                    Text(
+                        text = subtitleLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Ivory,
+                    )
+                }
+                TextButton(
+                    onClick = { openSheet = PlayerSheet.SPEED },
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier.focusRing(RoundedCornerShape(50)),
+                ) {
+                    Text(
+                        text = formatSpeed(state.speed),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Ivory,
+                    )
                 }
                 IconButton(
-                    onClick = {},
-                    enabled = false,
+                    onClick = { openSheet = PlayerSheet.AUDIO },
                     modifier = Modifier.focusRing(CircleShape),
                 ) {
-                    Icon(Icons.Rounded.Fullscreen, contentDescription = "Toàn màn hình", tint = Muted)
+                    Icon(Icons.Rounded.Audiotrack, contentDescription = "Âm thanh", tint = Ivory)
+                }
+                IconButton(
+                    onClick = { fullscreen = !fullscreen },
+                    modifier = Modifier.focusRing(CircleShape),
+                ) {
+                    Icon(
+                        imageVector = if (fullscreen) {
+                            Icons.Rounded.FullscreenExit
+                        } else {
+                            Icons.Rounded.Fullscreen
+                        },
+                        contentDescription = if (fullscreen) "Thoát toàn màn hình" else "Toàn màn hình",
+                        tint = Ivory,
+                    )
                 }
             }
             Box(
@@ -494,11 +611,357 @@ fun PlayerScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    nextEpisodeError?.let { error ->
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Tungsten,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        openSheet?.let { sheet ->
+            when (sheet) {
+                PlayerSheet.SUBTITLES -> TrackPickerSheet(
+                    title = "Phụ đề",
+                    tracks = state.subtitleTracks,
+                    selectedId = state.selectedSubtitleId,
+                    allowOff = true,
+                    emptyText = "Chưa có phụ đề.",
+                    onSelect = { id ->
+                        viewModel.selectSubtitleTrack(id)
+                        openSheet = null
+                    },
+                    onDismiss = { openSheet = null },
+                )
+                PlayerSheet.AUDIO -> TrackPickerSheet(
+                    title = "Âm thanh",
+                    tracks = state.audioTracks,
+                    selectedId = state.selectedAudioId,
+                    allowOff = false,
+                    emptyText = "Chưa có thông tin âm thanh.",
+                    onSelect = { id ->
+                        id?.let(viewModel::selectAudioTrack)
+                        openSheet = null
+                    },
+                    onDismiss = { openSheet = null },
+                )
+                PlayerSheet.SPEED -> SpeedSheet(
+                    currentSpeed = state.speed,
+                    onSelect = { speed ->
+                        viewModel.setSpeed(speed)
+                        openSheet = null
+                    },
+                    onDismiss = { openSheet = null },
+                )
+                PlayerSheet.SETTINGS -> PlayerMenuSheet(
+                    selection = activeSelection,
+                    onSubtitles = { openSheet = PlayerSheet.SUBTITLES },
+                    onAudio = { openSheet = PlayerSheet.AUDIO },
+                    onSpeed = { openSheet = PlayerSheet.SPEED },
+                    onVolume = { openSheet = PlayerSheet.VOLUME },
+                    onDismiss = { openSheet = null },
+                )
+                PlayerSheet.VOLUME -> VolumeSheet(
+                    context = context,
+                    onDismiss = { openSheet = null },
+                )
+            }
+        }
+    }
+}
+
+private enum class PlayerSheet { SUBTITLES, AUDIO, SPEED, SETTINGS, VOLUME }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TrackPickerSheet(
+    title: String,
+    tracks: List<PlayerTrack>,
+    selectedId: Int?,
+    allowOff: Boolean,
+    emptyText: String,
+    onSelect: (Int?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = Ivory,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+        ) {
+            SheetTitle(title = title, onDismiss = onDismiss)
+            if (allowOff) {
+                SheetAction(
+                    label = "Tắt phụ đề",
+                    selected = selectedId == null,
+                    onClick = { onSelect(null) },
+                )
+            }
+            if (tracks.isEmpty()) {
+                Text(
+                    text = emptyText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Muted,
+                    modifier = Modifier.padding(vertical = 16.dp),
+                )
+            } else {
+                tracks.forEach { track ->
+                    SheetAction(
+                        label = track.displayLabel,
+                        selected = track.id == selectedId,
+                        onClick = { onSelect(track.id) },
+                    )
                 }
             }
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SpeedSheet(
+    currentSpeed: Double,
+    onSelect: (Double) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = Ivory,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+        ) {
+            SheetTitle(title = "Tốc độ phát", onDismiss = onDismiss)
+            for (option in PLAYBACK_SPEEDS) {
+                SheetAction(
+                    label = formatSpeed(option),
+                    selected = abs(currentSpeed - option) < 0.01,
+                    onClick = { onSelect(option) },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerMenuSheet(
+    selection: PlaybackSelection,
+    onSubtitles: () -> Unit,
+    onAudio: () -> Unit,
+    onSpeed: () -> Unit,
+    onVolume: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = Ivory,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+        ) {
+            SheetTitle(title = "Tùy chọn phát", onDismiss = onDismiss)
+            Text(
+                text = selection.stream.displayTitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            SheetAction(label = "Phụ đề", selected = false, onClick = onSubtitles)
+            SheetAction(label = "Âm thanh", selected = false, onClick = onAudio)
+            SheetAction(label = "Tốc độ phát", selected = false, onClick = onSpeed)
+            SheetAction(label = "Âm lượng", selected = false, onClick = onVolume)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VolumeSheet(context: Context, onDismiss: () -> Unit) {
+    val audioManager = remember(context) {
+        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }
+    val maxVolume = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 0
+    var volume by remember(audioManager) {
+        mutableIntStateOf(audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0)
+    }
+    var volumeError by remember { mutableStateOf(false) }
+    val observer = remember(audioManager) {
+        object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                val current = runCatching {
+                    audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)
+                }.getOrNull()
+                if (current != null) volume = current
+            }
+        }
+    }
+    DisposableEffect(context, observer, audioManager) {
+        if (audioManager != null) {
+            runCatching {
+                context.contentResolver.registerContentObserver(
+                    Settings.System.CONTENT_URI,
+                    true,
+                    observer,
+                )
+            }
+        }
+        onDispose {
+            runCatching { context.contentResolver.unregisterContentObserver(observer) }
+        }
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = Ivory,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+        ) {
+            SheetTitle(title = "Âm lượng", onDismiss = onDismiss)
+            if (audioManager == null || maxVolume <= 0) {
+                Text(
+                    text = "Không điều khiển được âm lượng trên thiết bị này.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Muted,
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.VolumeUp,
+                        contentDescription = null,
+                        tint = Ivory,
+                    )
+                    Slider(
+                        value = volume.toFloat(),
+                        onValueChange = { raw ->
+                            val next = raw.roundToInt().coerceIn(0, maxVolume)
+                            val changed = runCatching {
+                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0)
+                            }.isSuccess
+                            volumeError = !changed
+                            if (changed) volume = next
+                        },
+                        valueRange = 0f..maxVolume.toFloat(),
+                        steps = (maxVolume - 1).coerceAtLeast(0),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 12.dp),
+                        colors = SliderDefaults.colors(
+                            thumbColor = Ivory,
+                            activeTrackColor = Tungsten,
+                            inactiveTrackColor = Ivory.copy(alpha = 0.22f),
+                        ),
+                    )
+                    Text(
+                        text = "$volume",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Ivory,
+                    )
+                }
+                if (volumeError) {
+                    Text(
+                        text = "Không đổi được âm lượng trên thiết bị này.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Tungsten,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetTitle(title: String, onDismiss: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = Ivory,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = onDismiss, modifier = Modifier.focusRing(CircleShape)) {
+            Icon(Icons.Rounded.Close, contentDescription = "Đóng", tint = Muted)
+        }
+    }
+}
+
+@Composable
+private fun SheetAction(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .focusRing(RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (selected) Tungsten else Ivory,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) {
+            Icon(
+                Icons.Rounded.Check,
+                contentDescription = "Đang chọn",
+                tint = Tungsten,
+            )
+        }
+    }
+}
+
+private val PLAYBACK_SPEEDS = listOf(0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0)
 
 @Composable
 private fun PlayerErrorOverlay(
@@ -590,13 +1053,4 @@ private fun ControlCircle(size: Dp, content: @Composable () -> Unit) {
     ) {
         Box(contentAlignment = Alignment.Center) { content() }
     }
-}
-
-@Composable
-private fun TextButtonLabel(label: String) {
-    Text(
-        text = label,
-        style = MaterialTheme.typography.labelMedium,
-        color = Ivory,
-    )
 }

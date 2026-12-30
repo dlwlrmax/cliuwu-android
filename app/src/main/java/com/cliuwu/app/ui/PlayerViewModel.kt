@@ -55,6 +55,12 @@ class PlayerViewModel(
     private val _subtitlesLoading = MutableStateFlow(true)
     val subtitlesLoading: StateFlow<Boolean> = _subtitlesLoading.asStateFlow()
 
+    private val _nextEpisodeLoading = MutableStateFlow(false)
+    val nextEpisodeLoading: StateFlow<Boolean> = _nextEpisodeLoading.asStateFlow()
+
+    private val _nextEpisodeError = MutableStateFlow<String?>(null)
+    val nextEpisodeError: StateFlow<String?> = _nextEpisodeError.asStateFlow()
+
     private var resumePositionMs = 0L
     private var preferredLanguage = "vie"
     private var subtitleCommands: List<SubtitleCommand> = emptyList()
@@ -149,6 +155,51 @@ class PlayerViewModel(
         engine.seekTo(state.durationSeconds * fraction.coerceIn(0f, 1f))
     }
 
+    fun selectSubtitleTrack(id: Int?) = engine.selectSubtitleTrack(id)
+
+    fun selectAudioTrack(id: Int) = engine.selectAudioTrack(id)
+
+    fun setSpeed(speed: Double) = engine.setSpeed(speed)
+
+    fun playNextEpisode() {
+        if (released || autoplayJob?.isActive == true || _nextEpisodeLoading.value) return
+        val current = _activeSelection.value
+        if (current.nextEpisodes.isEmpty()) return
+        savePosition()
+        retryJob?.cancel()
+        retryJob = null
+        val generation = selectionGeneration
+        _nextEpisodeError.value = null
+        _nextEpisodeLoading.value = true
+        autoplayJob = viewModelScope.launch {
+            try {
+                val next = try {
+                    resolveNextSelection(current)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    _nextEpisodeError.value = "Không chuyển được tập tiếp theo"
+                    return@launch
+                }
+                if (next == null) {
+                    _nextEpisodeError.value = "Không tìm thấy nguồn phát cho tập tiếp theo"
+                    return@launch
+                }
+                if (
+                    released ||
+                    generation != selectionGeneration ||
+                    _activeSelection.value.videoId != current.videoId
+                ) {
+                    return@launch
+                }
+                savePosition()
+                loadSelection(next)
+            } finally {
+                _nextEpisodeLoading.value = false
+            }
+        }
+    }
+
     fun retry() {
         if (released || !canRetry || retryJob?.isActive == true) return
         autoplayJob?.cancel()
@@ -187,6 +238,7 @@ class PlayerViewModel(
         resumePositionMs = savedResume
         subtitleCommands = emptyList()
         recordedCompletedFor = null
+        _nextEpisodeError.value = null
         _subtitleCount.value = 0
         _subtitleErrorCount.value = 0
         loadEngine()
@@ -239,6 +291,8 @@ class PlayerViewModel(
         resumeStore.clearAsync(resumeKey(finished))
         recordCompletedIfNeeded(finished, durationMs)
         if (finished.nextEpisodes.isEmpty() || released) return
+        // A manual next already resolving owns the transition; do not cancel it.
+        if (_nextEpisodeLoading.value) return
 
         autoplayJob?.cancel()
         val generation = selectionGeneration

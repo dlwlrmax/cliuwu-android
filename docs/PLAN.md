@@ -272,3 +272,28 @@ ANDROID_SERIAL=GYZSKNJJTCUWEUPJ ./gradlew :app:connectedDebugAndroidTest --conso
 - Verified 174 JVM tests, lint 0 errors / 20 warnings, debug/release builds,
   5/5 emulator instrumentation tests, and direct AIOStreams 1080p playback on
   emulator API 34 without crash. M15 logcat/reproduction pending.
+
+## Player controls (implemented)
+
+- `PlayerTrackParser` reads mpv `track-list`; `MpvPlayerEngine` observes
+  `track-list`/`speed` and exposes `sid`, `aid`, `speed` setters.
+- `PlayerViewModel` delegates track/speed changes and adds `playNextEpisode()`
+  (saves position, resolves next stream under selection-generation guards,
+  independent of autoplay setting).
+- `PlayerScreen`: functional bottom sheets for subtitles (with Off), audio,
+  playback speed (0.5×–2×), volume, and settings; manual next button; fullscreen
+  orientation + immersive system bars; clickable CC/speed/settings/volume/next.
+- Oracle review fixed: manual subtitle/off survives delayed subtitle fetch
+  (demotes queued `select` flags and re-issues `sid`), horizontal-scroll compact
+  control row prevents portrait clipping, Back exits fullscreen first, fullscreen
+  orientation driven by state + cleanup on dispose, sheets scroll/navigation-bar
+  padded, audio control uses audio icon/label, manual next tracks loading/error
+  and saves latest progress, volume sheet guards failures + syncs hardware
+  changes, track labels include language/flags/codec, and a pending manual next
+  is not cancelled when playback reaches EOF. Follow-up review found the EOF
+  race; added `manualNextSurvivesEndOfFileWhileResolverIsPending` and early
+  return in `handleEnded`, then removed unused `TextButtonLabel`/no-op spacer.
+- Verification: 187 JVM tests pass (`/tmp/opencode/features-final3.log`), lint
+  0 errors / 20 pre-existing/dependency warnings; emulator API 34 connected tests
+  5/5 pass (`/tmp/opencode/features-connected2.log`); emulator UI smoke verified
+  subtitle sheet, speed 1.5×, and fullscreen rotation before oracle fixes.

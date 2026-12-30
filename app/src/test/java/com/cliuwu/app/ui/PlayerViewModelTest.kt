@@ -30,6 +30,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -414,6 +415,204 @@ class PlayerViewModelTest {
         assertEquals(2, engine.loadCalls)
     }
 
+    @Test
+    fun trackAndSpeedSelectionsDelegateToEngine() {
+        val engine = FakeEngine()
+        val viewModel = createViewModel(engine = engine)
+
+        viewModel.selectSubtitleTrack(4)
+        viewModel.selectSubtitleTrack(null)
+        viewModel.selectAudioTrack(2)
+        viewModel.setSpeed(1.5)
+
+        assertEquals(listOf(4, null), engine.subtitleSelections)
+        assertEquals(listOf(2), engine.audioSelections)
+        assertEquals(listOf(1.5), engine.speeds)
+    }
+
+    @Test
+    fun manualNextEpisodeWorksWhenAutoplayDisabledAndSavesProgress() {
+        val engine = FakeEngine()
+        val store = FakeResumeStore(initialPositionMs = 0L)
+        val library = FakeLibrary()
+        val next = StreamOptionSupport.selection(
+            videoId = "tt1:1:2",
+            label = "S01E02",
+            stream = StreamOptionSupport.streamOption("https://next.test/video.mkv"),
+        )
+        val initial = selection(emptyList()).copy(
+            nextEpisodes = listOf(PlaybackEpisode("tt1:1:2", "S01E02")),
+        )
+        var resolverCalls = 0
+        val viewModel = createViewModel(
+            engine = engine,
+            store = store,
+            library = library,
+            initialSelection = initial,
+            autoPlayNext = flowOf(false),
+            resolveNext = {
+                resolverCalls++
+                next
+            },
+        )
+        engine.stateValue = EngineState(
+            ready = true,
+            paused = false,
+            positionSeconds = 30.5,
+            durationSeconds = 600.0,
+        )
+
+        viewModel.playNextEpisode()
+
+        assertEquals("tt1:1:2", viewModel.activeSelection.value.videoId)
+        assertEquals("https://next.test/video.mkv", engine.loadedUrl)
+        assertEquals(2, engine.loadCalls)
+        assertEquals(1, resolverCalls)
+        assertTrue(store.saved.any { it.first == "resume_ms:tt1:1:1" && it.second == 30_500L })
+        assertTrue(library.progress.any { it.first == "tt1:1:1" && it.second == 30_500L })
+    }
+
+    @Test
+    fun manualNextSurvivesEndOfFileWhileResolverIsPending() {
+        val engine = FakeEngine()
+        val next = StreamOptionSupport.selection(
+            videoId = "tt1:1:2",
+            label = "S01E02",
+            stream = StreamOptionSupport.streamOption("https://next.test/video.mkv"),
+        )
+        val initial = selection(emptyList()).copy(
+            nextEpisodes = listOf(PlaybackEpisode("tt1:1:2", "S01E02")),
+        )
+        val pending = CompletableDeferred<PlaybackSelection?>()
+        val viewModel = createViewModel(
+            engine = engine,
+            initialSelection = initial,
+            autoPlayNext = flowOf(false),
+            resolveNext = { pending.await() },
+        )
+        engine.stateValue = EngineState(
+            ready = true,
+            paused = false,
+            positionSeconds = 590.0,
+            durationSeconds = 600.0,
+        )
+
+        viewModel.playNextEpisode()
+        engine.stateValue = engine.stateValue.copy(ended = true, paused = true)
+
+        assertTrue(viewModel.nextEpisodeLoading.value)
+        pending.complete(next)
+        assertFalse(viewModel.nextEpisodeLoading.value)
+        assertEquals("tt1:1:2", viewModel.activeSelection.value.videoId)
+        assertEquals("https://next.test/video.mkv", engine.loadedUrl)
+        assertEquals(2, engine.loadCalls)
+    }
+
+    @Test
+    fun manualNextEpisodeIsIgnoredWithoutNextEpisodes() {
+        val engine = FakeEngine()
+        var resolverCalls = 0
+        val viewModel = createViewModel(
+            engine = engine,
+            resolveNext = {
+                resolverCalls++
+                null
+            },
+        )
+
+        viewModel.playNextEpisode()
+
+        assertEquals("tt1:1:1", viewModel.activeSelection.value.videoId)
+        assertEquals(1, engine.loadCalls)
+        assertEquals(0, resolverCalls)
+    }
+
+    @Test
+    fun manualNextSurfacesLoadingFailureAndSavesLatestProgress() {
+        val engine = FakeEngine()
+        val store = FakeResumeStore(initialPositionMs = 0L)
+        val next = StreamOptionSupport.selection(
+            videoId = "tt1:1:2",
+            label = "S01E02",
+            stream = StreamOptionSupport.streamOption("https://next.test/video.mkv"),
+        )
+        val initial = selection(emptyList()).copy(
+            nextEpisodes = listOf(PlaybackEpisode("tt1:1:2", "S01E02")),
+        )
+        val pending = CompletableDeferred<PlaybackSelection?>()
+        val viewModel = createViewModel(
+            engine = engine,
+            store = store,
+            initialSelection = initial,
+            autoPlayNext = flowOf(false),
+            resolveNext = { pending.await() },
+        )
+        engine.stateValue = EngineState(
+            ready = true,
+            paused = false,
+            positionSeconds = 30.5,
+            durationSeconds = 600.0,
+        )
+
+        viewModel.playNextEpisode()
+        assertTrue(viewModel.nextEpisodeLoading.value)
+        assertNull(viewModel.nextEpisodeError.value)
+
+        engine.stateValue = engine.stateValue.copy(positionSeconds = 60.5)
+        pending.complete(next)
+
+        assertFalse(viewModel.nextEpisodeLoading.value)
+        assertNull(viewModel.nextEpisodeError.value)
+        assertEquals("tt1:1:2", viewModel.activeSelection.value.videoId)
+        assertTrue(store.saved.any { it.first == "resume_ms:tt1:1:1" && it.second == 60_500L })
+    }
+
+    @Test
+    fun manualNextReportsResolverFailure() {
+        val engine = FakeEngine()
+        val initial = selection(emptyList()).copy(
+            nextEpisodes = listOf(PlaybackEpisode("tt1:1:2", "S01E02")),
+        )
+        val failures = CompletableDeferred<PlaybackSelection?>()
+        val viewModel = createViewModel(
+            engine = engine,
+            initialSelection = initial,
+            autoPlayNext = flowOf(false),
+            resolveNext = { failures.await() },
+        )
+
+        viewModel.playNextEpisode()
+        assertTrue(viewModel.nextEpisodeLoading.value)
+        failures.completeExceptionally(IllegalStateException("network"))
+
+        assertFalse(viewModel.nextEpisodeLoading.value)
+        assertEquals("Không chuyển được tập tiếp theo", viewModel.nextEpisodeError.value)
+        assertEquals("tt1:1:1", viewModel.activeSelection.value.videoId)
+        assertEquals(1, engine.loadCalls)
+    }
+
+    @Test
+    fun manualNextReportsWhenNoSourceFound() {
+        val engine = FakeEngine()
+        val initial = selection(emptyList()).copy(
+            nextEpisodes = listOf(PlaybackEpisode("tt1:1:2", "S01E02")),
+        )
+        val pending = CompletableDeferred<PlaybackSelection?>()
+        val viewModel = createViewModel(
+            engine = engine,
+            initialSelection = initial,
+            autoPlayNext = flowOf(false),
+            resolveNext = { pending.await() },
+        )
+
+        viewModel.playNextEpisode()
+        pending.complete(null)
+
+        assertFalse(viewModel.nextEpisodeLoading.value)
+        assertEquals("Không tìm thấy nguồn phát cho tập tiếp theo", viewModel.nextEpisodeError.value)
+        assertEquals("tt1:1:1", viewModel.activeSelection.value.videoId)
+    }
+
     private fun createViewModel(
         engine: FakeEngine,
         store: FakeResumeStore = FakeResumeStore(),
@@ -481,6 +680,9 @@ class PlayerViewModelTest {
         var subtitleCommands: List<SubtitleCommand>? = null
         val seeks = mutableListOf<Double>()
         val pauseCalls = mutableListOf<Boolean>()
+        val subtitleSelections = mutableListOf<Int?>()
+        val audioSelections = mutableListOf<Int>()
+        val speeds = mutableListOf<Double>()
         var releaseCalls = 0
 
         override fun load(url: String, options: MpvOptions, slang: String?) {
@@ -513,6 +715,21 @@ class PlayerViewModelTest {
 
         override fun seekTo(seconds: Double) {
             seeks += seconds
+        }
+
+        override fun selectSubtitleTrack(id: Int?) {
+            subtitleSelections += id
+            stateValue = stateValue.copy(selectedSubtitleId = id)
+        }
+
+        override fun selectAudioTrack(id: Int) {
+            audioSelections += id
+            stateValue = stateValue.copy(selectedAudioId = id)
+        }
+
+        override fun setSpeed(speed: Double) {
+            speeds += speed
+            stateValue = stateValue.copy(speed = speed)
         }
 
         override fun release() {

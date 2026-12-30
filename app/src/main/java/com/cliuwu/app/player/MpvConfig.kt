@@ -99,6 +99,11 @@ object MpvConfig {
         }
     }
 
+    fun withoutSelectionFlags(commands: List<SubtitleCommand>): List<SubtitleCommand> =
+        commands.map { command ->
+            if (command.flags == "select") command.copy(flags = "auto") else command
+        }
+
     fun slangOption(preferredLanguage: String): String? {
         val normalized = preferredLanguage.trim().lowercase(Locale.ROOT).replace('_', '-')
         if (normalized.isEmpty()) return null

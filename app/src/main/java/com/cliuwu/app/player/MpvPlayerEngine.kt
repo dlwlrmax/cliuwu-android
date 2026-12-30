@@ -61,6 +61,7 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
     private var pendingLoad: LoadRequest? = null
     private var pendingSubtitles: List<SubtitleCommand> = emptyList()
     private var subtitlesApplied = false
+    private var manualSubtitleSelection = false
 
     private data class LoadRequest(
         val url: String,
@@ -97,6 +98,25 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
                 }
             }
             scope.launch {
+                player.propFlow<MPVNode>("track-list", MPVNode.None).collect { node ->
+                    val tracks = PlayerTrackParser.parse(node)
+                    _state.update {
+                        it.copy(
+                            audioTracks = tracks.audioTracks,
+                            subtitleTracks = tracks.subtitleTracks,
+                            selectedAudioId = tracks.selectedAudioId,
+                            selectedSubtitleId = tracks.selectedSubtitleId,
+                        )
+                    }
+                }
+            }
+            scope.launch {
+                player.propFlow<Double>("speed", 1.0).collect { value ->
+                    val speed = value.takeIf { it.isFinite() }?.coerceIn(0.25, 3.0) ?: 1.0
+                    _state.update { it.copy(speed = speed) }
+                }
+            }
+            scope.launch {
                 player.eventFlow.collect { (eventId, data) -> handleEvent(eventId, data) }
             }
         }
@@ -120,6 +140,7 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
         pendingLoad = LoadRequest(url.trim(), options, slang)
         pendingSubtitles = emptyList()
         subtitlesApplied = false
+        manualSubtitleSelection = false
         _state.update {
             it.copy(
                 ready = false,
@@ -129,6 +150,10 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
                 buffering = true,
                 ended = false,
                 errorMessage = null,
+                audioTracks = emptyList(),
+                subtitleTracks = emptyList(),
+                selectedAudioId = null,
+                selectedSubtitleId = null,
             )
         }
         if (surfaceAttached) startPendingLoad()
@@ -214,6 +239,30 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
         player.command("seek", MpvConfig.secondsOptionValue((target * 1000.0).roundToLong()), "absolute")
     }
 
+    override fun selectSubtitleTrack(id: Int?) {
+        if (released) return
+        val player = mpv ?: return
+        if (id != null && id <= 0) return
+        manualSubtitleSelection = true
+        player.setPropertyString("sid", id?.toString() ?: "no")
+        _state.update { it.copy(selectedSubtitleId = id) }
+    }
+
+    override fun selectAudioTrack(id: Int) {
+        if (released || id <= 0) return
+        val player = mpv ?: return
+        player.setPropertyInt("aid", id)
+        _state.update { it.copy(selectedAudioId = id) }
+    }
+
+    override fun setSpeed(speed: Double) {
+        if (released) return
+        val player = mpv ?: return
+        val target = speed.takeIf { it.isFinite() }?.coerceIn(0.25, 3.0) ?: return
+        player.setPropertyDouble("speed", target)
+        _state.update { it.copy(speed = target) }
+    }
+
     override fun release() {
         if (released) return
         pendingLoad = null
@@ -263,8 +312,16 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
         if (subtitlesApplied || pendingSubtitles.isEmpty()) return
         val player = mpv ?: return
         if (!_state.value.ready || released) return
-        for (command in pendingSubtitles) {
+        val commands = if (manualSubtitleSelection) {
+            MpvConfig.withoutSelectionFlags(pendingSubtitles)
+        } else {
+            pendingSubtitles
+        }
+        for (command in commands) {
             player.command(*command.toMpvArgs().toTypedArray())
+        }
+        if (manualSubtitleSelection) {
+            player.setPropertyString("sid", _state.value.selectedSubtitleId?.toString() ?: "no")
         }
         subtitlesApplied = true
     }

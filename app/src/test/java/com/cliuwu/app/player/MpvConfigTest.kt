@@ -239,4 +239,17 @@ class MpvConfigTest {
         assertEquals("ara,ar", MpvConfig.slangOption("ar"))
         assertNull(MpvConfig.slangOption("  "))
     }
+
+    @Test
+    fun withoutSelectionFlagsDemotesPreferredTrackBeforeApplying() {
+        val commands = listOf(
+            SubtitleCommand("https://sub/a.srt", flags = "select", label = "A", lang = "eng"),
+            SubtitleCommand("https://sub/b.srt", flags = "auto", label = "B", lang = "vie"),
+        )
+
+        val demoted = MpvConfig.withoutSelectionFlags(commands)
+
+        assertEquals(listOf("auto", "auto"), demoted.map { it.flags })
+        assertEquals(listOf("https://sub/a.srt", "https://sub/b.srt"), demoted.map { it.url })
+    }
 }

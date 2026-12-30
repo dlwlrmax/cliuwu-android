@@ -837,3 +837,46 @@ passed (`/tmp/opencode/crashfix-connected2.log`); direct AIOStreams HTTPS
 reproduction/logcat not yet available; the two fixes target confirmed TLS
 failure and subtitle-flood memory pressure, but device confirmation is
 pending.
+
+# TDD Evidence — Player controls (tracks, speed, next, fullscreen)
+
+## RED / GREEN
+
+- Added `PlayerTrackTest` (4 tests) for mpv `track-list` parsing and speed
+  formatting, plus three `PlayerViewModelTest` cases for track/speed delegation,
+  manual next episode with autoplay disabled, and the no-next guard.
+- RED: `./gradlew :app:testDebugUnitTest --tests 'com.cliuwu.app.player.PlayerTrackTest' --tests 'com.cliuwu.app.ui.PlayerViewModelTest'`
+  failed at `:app:compileDebugUnitTestKotlin` with unresolved `PlayerTrack`,
+  `selectSubtitleTrack`, `selectAudioTrack`, `setSpeed`, and `playNextEpisode`
+  (`/tmp/opencode/features-red.log`).
+- GREEN: targeted tests passed (`/tmp/opencode/features-green1.log`); after
+  oracle fixes full
+  `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease --console=plain`
+  exited 0 (`/tmp/opencode/features-final3.log`): 187 JVM tests, 0 failures/
+  errors/skipped; lint 0 errors / 20 warnings (19 dependency notices +
+  pre-existing `ObsoleteSdkInt`); emulator API 34 connected tests 5/5 passed
+  (`/tmp/opencode/features-connected2.log`).
+
+## Features and guarantee table
+
+| Guarantee | Test / implementation |
+| --- | --- |
+| mpv audio/subtitle tracks parsed with selected ids | `PlayerTrackTest.parsesAudioAndSubtitleTracksWithSelection`, `handlesMissingOrDisabledSelection`, `handlesNullAndMalformedNodes`; `PlayerTrackParser` |
+| Track selection and speed reach engine | `PlayerViewModelTest.trackAndSpeedSelectionsDelegateToEngine`; `PlayerEngine` `selectSubtitleTrack`/`selectAudioTrack`/`setSpeed`; `MpvPlayerEngine` sets `sid`/`aid`/`speed` |
+| Manual next works with autoplay off and saves progress | `PlayerViewModelTest.manualNextEpisodeWorksWhenAutoplayDisabledAndSavesProgress`, `manualNextEpisodeIsIgnoredWithoutNextEpisodes` |
+| Speed displays locale-independently | `PlayerTrackTest.formatsPlaybackSpeedForControls`; `formatSpeed` |
+| Player UI controls functional | `PlayerScreen` sheets for subtitle/audio/speed/volume/settings, fullscreen/immersive toggle, next button, clickable CC/speed/audio; emulator smoke opened subtitle/speed sheets, selected 1.5×, and fullscreen rotated to landscape |
+| Manual subtitle/off not overridden by delayed fetch | `MpvConfigTest.withoutSelectionFlagsDemotesPreferredTrackBeforeApplying`; `MpvPlayerEngine` tracks `manualSubtitleSelection`, demotes `select` flags, re-issues `sid` after `sub-add` |
+| Manual next loading/error, latest progress, and EOF race | `PlayerViewModelTest.manualNextSurfacesLoadingFailureAndSavesLatestProgress`, `manualNextReportsResolverFailure`, `manualNextReportsWhenNoSourceFound`, `manualNextSurvivesEndOfFileWhileResolverIsPending` |
+| Duplicate track labels distinguishable | `PlayerTrackTest.labelsIncludeLanguageAndFlagsForDuplicateTracks`; labels append language/flags/codec |
+
+## Coverage / gaps
+
+- Oracle follow-up fixes applied: delayed subtitle race, portrait control-row
+  overflow (horizontal scroll), Back/fullscreen lifecycle cleanup, scrollable
+  sheets, audio icon/label, manual-next loading/error, volume guard + hardware
+  sync, enriched track labels, and manual-next EOF race (pending resolver no
+  longer cancelled by `handleEnded`). Removed unused `TextButtonLabel` and a
+  no-op menu spacer. Emulator smoke covered subtitle/speed/fullscreen before
+  fixes; automated Compose UI tests for all sheets/portrait focus, and M15
+  playback confirmation, remain gaps.
