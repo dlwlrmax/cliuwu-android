@@ -34,6 +34,14 @@ class SettingsOptionsTest {
         assertEquals(bottom, SettingsOptions.subtitlePreviewTopInsetDp(150), 0.001f)
         assertEquals(top, SettingsOptions.subtitlePreviewTopInsetDp(0), 0.001f)
     }
+
+    @Test
+    fun subtitlePreviewColorParsesAnyRgbHexAndFallsBackToWhite() {
+        assertEquals(0xFFAABBCC, SettingsOptions.subtitlePreviewColorArgb("#AABBCC"))
+        assertEquals(0xFFFFFF00, SettingsOptions.subtitlePreviewColorArgb("ffff00"))
+        assertEquals(0xFFFFFFFF, SettingsOptions.subtitlePreviewColorArgb("bad"))
+        assertEquals(0xFFFFFFFF, SettingsOptions.subtitlePreviewColorArgb("#12345"))
+    }
 }
 
 class SettingsStyleOptionsTest {

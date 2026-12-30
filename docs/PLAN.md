@@ -381,3 +381,18 @@ ANDROID_SERIAL=GYZSKNJJTCUWEUPJ ./gradlew :app:connectedDebugAndroidTest --conso
 - Remaining optimization opportunities: high-frequency `time-pos` state split
   from player controls; avoid duplicate DataStore+Room progress writes; cache
   public-only manifests/catalog responses; Detail/preload artwork prefetch.
+
+## Settings audit (v0.1.7)
+
+- Auto-play-next uses the shared accessible toggle row (single focus target,
+  `Role.Switch`); toggles use atomic DataStore edits to avoid rapid-tap loss.
+- Bullet controls disable at numeric bounds; editable choices scroll focused
+  chips into view for D-pad.
+- Language picker is a compact horizontal radio-chip row rather than 13 full
+  rows; preview height avoids bottom clipping at `sub-pos=100`.
+- Instrumented preference test covers toggles, clamping, normalization and
+  persistence; emulator audit verified state after app restart.
+- Follow-up audit fixes: dark-gray preview backdrop exposes outline; disabled
+  stepper icons use disabled color; selected language chip auto-scrolls into
+  view; arbitrary RGB hex preview colors supported; concurrent preference edit
+  instrumentation covers toggles and outline/position bounds.

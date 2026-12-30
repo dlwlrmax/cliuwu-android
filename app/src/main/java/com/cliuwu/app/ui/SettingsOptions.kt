@@ -55,4 +55,13 @@ object SettingsOptions {
      */
     fun subtitlePreviewTopInsetDp(position: Int): Float =
         ((position.coerceIn(10, 100) - 10) / 90f) * 100f
+
+    fun subtitlePreviewColorArgb(hex: String): Long {
+        val trimmed = hex.trim()
+        val raw = if (trimmed.startsWith("#")) trimmed.substring(1) else trimmed
+        if (raw.length != 6 || !raw.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+            return 0xFFFFFFFF
+        }
+        return 0xFF000000L or raw.toLong(16)
+    }
 }

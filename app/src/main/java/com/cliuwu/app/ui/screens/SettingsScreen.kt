@@ -16,7 +16,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -30,17 +31,17 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -122,32 +123,12 @@ fun SettingsScreen(
         ) {
             item { SettingsHeading("Phát lại") }
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRing(RoundedCornerShape(12.dp))
-                        .clickable {
-                            scope.launch { preferences.setAutoPlayNext(!autoPlayNext) }
-                        }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Tự động phát tập tiếp theo", color = Ivory)
-                        Text(
-                            "Tự chuyển tập khi hết phim, ưu tiên cùng binge group",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Muted,
-                        )
-                    }
-                    Switch(
-                        checked = autoPlayNext,
-                        onCheckedChange = { enabled ->
-                            scope.launch { preferences.setAutoPlayNext(enabled) }
-                        },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Ink, checkedTrackColor = Tungsten),
-                    )
-                }
+                SettingsToggleRow(
+                    label = "Tự động phát tập tiếp theo",
+                    description = "Tự chuyển tập khi hết phim, ưu tiên cùng binge group",
+                    checked = autoPlayNext,
+                    onToggle = { scope.launch { preferences.toggleAutoPlayNext() } },
+                )
             }
 
             item { SettingsHeading("Tốc độ phát mặc định") }
@@ -167,41 +148,17 @@ fun SettingsScreen(
             }
 
             item { SettingsHeading("Ngôn ngữ phụ đề ưu tiên") }
-            items(SettingsOptions.subtitleLanguages, key = { it.code }) { option ->
-                val selected = option.code.equals(subtitleLanguage, ignoreCase = true)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRing(RoundedCornerShape(12.dp))
-                        .selectable(
-                            selected = selected,
-                            role = Role.RadioButton,
-                            onClick = {
-                                scope.launch { preferences.setSubtitleLanguage(option.code) }
-                            },
-                        )
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(
-                        selected = selected,
-                        onClick = null,
-                        colors = RadioButtonDefaults.colors(
-                            selectedColor = Tungsten,
-                            unselectedColor = Muted,
-                        ),
-                    )
-                    Text(
-                        text = option.label,
-                        color = if (selected) Tungsten else Ivory,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = option.code,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Muted,
-                    )
-                }
+            item {
+                SettingsChoiceRow(
+                    label = "Chọn ngôn ngữ",
+                    choices = SettingsOptions.subtitleLanguages.map {
+                        SettingsChoice(value = it.code, label = it.label)
+                    },
+                    selectedValue = subtitleLanguage,
+                    onSelect = { code ->
+                        scope.launch { preferences.setSubtitleLanguage(code) }
+                    },
+                )
             }
 
             item { SettingsHeading("Hiển thị phụ đề") }
@@ -210,6 +167,8 @@ fun SettingsScreen(
                 SettingsStepperRow(
                     label = "Cỡ chữ",
                     valueText = subtitleStyle.fontSize.toString(),
+                    decreaseEnabled = subtitleStyle.fontSize > 30,
+                    increaseEnabled = subtitleStyle.fontSize < 80,
                     onDecrease = {
                         scope.launch { preferences.adjustSubtitleFontSize(-5) }
                     },
@@ -242,6 +201,8 @@ fun SettingsScreen(
                 SettingsStepperRow(
                     label = "Độ dày viền",
                     valueText = String.format(java.util.Locale.US, "%.1f", subtitleStyle.outlineSize),
+                    decreaseEnabled = subtitleStyle.outlineSize > 0.0,
+                    increaseEnabled = subtitleStyle.outlineSize < 8.0,
                     onDecrease = {
                         scope.launch { preferences.adjustSubtitleOutlineSize(-0.5) }
                     },
@@ -254,6 +215,8 @@ fun SettingsScreen(
                 SettingsStepperRow(
                     label = "Vị trí dọc",
                     valueText = "${subtitleStyle.position}%",
+                    decreaseEnabled = subtitleStyle.position > 10,
+                    increaseEnabled = subtitleStyle.position < 100,
                     onDecrease = {
                         scope.launch { preferences.adjustSubtitlePosition(-5) }
                     },
@@ -267,9 +230,7 @@ fun SettingsScreen(
                     label = "In đậm",
                     description = "Chữ phụ đề đậm hơn",
                     checked = subtitleStyle.bold,
-                    onCheckedChange = { enabled ->
-                        scope.launch { preferences.setSubtitleBold(enabled) }
-                    },
+                    onToggle = { scope.launch { preferences.toggleSubtitleBold() } },
                 )
             }
             item {
@@ -277,9 +238,7 @@ fun SettingsScreen(
                     label = "In nghiêng",
                     description = "Chữ phụ đề nghiêng",
                     checked = subtitleStyle.italic,
-                    onCheckedChange = { enabled ->
-                        scope.launch { preferences.setSubtitleItalic(enabled) }
-                    },
+                    onToggle = { scope.launch { preferences.toggleSubtitleItalic() } },
                 )
             }
 
@@ -294,7 +253,7 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRing(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onOpenAddons)
+                            .clickable(role = Role.Button, onClick = onOpenAddons)
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -348,7 +307,7 @@ private fun SettingsToggleRow(
     label: String,
     description: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    onToggle: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -357,7 +316,7 @@ private fun SettingsToggleRow(
             .toggleable(
                 value = checked,
                 role = Role.Switch,
-                onValueChange = onCheckedChange,
+                onValueChange = { onToggle() },
             )
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -385,6 +344,8 @@ private fun SettingsToggleRow(
 private fun SettingsStepperRow(
     label: String,
     valueText: String,
+    decreaseEnabled: Boolean = true,
+    increaseEnabled: Boolean = true,
     onDecrease: () -> Unit,
     onIncrease: () -> Unit,
 ) {
@@ -404,15 +365,17 @@ private fun SettingsStepperRow(
         }
         IconButton(
             onClick = onDecrease,
+            enabled = decreaseEnabled,
             modifier = Modifier.focusRing(RoundedCornerShape(50)),
         ) {
-            Icon(Icons.Rounded.Remove, contentDescription = "Giảm $label", tint = Ivory)
+            Icon(Icons.Rounded.Remove, contentDescription = "Giảm $label")
         }
         IconButton(
             onClick = onIncrease,
+            enabled = increaseEnabled,
             modifier = Modifier.focusRing(RoundedCornerShape(50)),
         ) {
-            Icon(Icons.Rounded.Add, contentDescription = "Tăng $label", tint = Ivory)
+            Icon(Icons.Rounded.Add, contentDescription = "Tăng $label")
         }
     }
 }
@@ -433,13 +396,22 @@ private fun SettingsChoiceRow(
                 .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val scope = rememberCoroutineScope()
             choices.forEach { choice ->
                 val selected = choice.value.equals(selectedValue, ignoreCase = true)
+                val requester = androidx.compose.runtime.remember { BringIntoViewRequester() }
+                LaunchedEffect(selected) {
+                    if (selected) requester.bringIntoView()
+                }
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = if (selected) Tungsten else Elevated,
                     border = BorderStroke(1.dp, if (selected) Tungsten else Border),
                     modifier = Modifier
+                        .bringIntoViewRequester(requester)
+                        .onFocusChanged { state ->
+                            if (state.isFocused) scope.launch { requester.bringIntoView() }
+                        }
                         .focusRing(RoundedCornerShape(50))
                         .selectable(
                             selected = selected,
@@ -468,14 +440,14 @@ private fun SubtitlePreviewCard(style: SubtitleStyle) {
     }
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = Color.Black,
+        color = Color(0xFF2B3038),
         border = BorderStroke(1.dp, Border),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(140.dp)
+                .height(160.dp)
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.TopCenter,
         ) {
@@ -511,10 +483,5 @@ private fun SubtitlePreviewCard(style: SubtitleStyle) {
     }
 }
 
-private fun previewColor(hex: String): Color = when (hex.uppercase(java.util.Locale.ROOT)) {
-    "#FFFF66" -> Color(0xFFFFFF66)
-    "#80D8FF" -> Color(0xFF80D8FF)
-    "#B9F6CA" -> Color(0xFFB9F6CA)
-    "#FFB3C7" -> Color(0xFFFFB3C7)
-    else -> Color.White
-}
+private fun previewColor(hex: String): Color =
+    Color(SettingsOptions.subtitlePreviewColorArgb(hex))

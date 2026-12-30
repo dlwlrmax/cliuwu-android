@@ -1039,3 +1039,13 @@ pending.
 - Oracle fixes: relative atomic DataStore stepper edits (`adjustSubtitle*`) prevent rapid-tap lost updates; retry/replay preserve current engine speed while new videos use default; preview renders outline and vertical position; `sub-ass-override=force` applies user style to ASS subtitles; font/color normalized on read/write; choice chips use selectable/radio semantics; preference flow reads rethrow cancellation; removed dead `colorLabel`.
 - Follow-up oracle fixes: preview position mapping corrected (`settings: sub-pos=100` bottom) via testable `SettingsOptions.subtitlePreviewTopInsetDp`; toggle and language rows are single focus targets with `Role.Switch`/`Role.RadioButton` semantics; added position-direction test.
 - Final full run: 214 JVM tests, 0 failures/errors/skipped, lint 0 errors / 20 warnings (`/tmp/opencode/settings-style-final3.log`); `git diff --check` clean. Emulator UI smoke verified Settings preview/stepper controls (`/tmp/opencode/style-settings.xml`).
+
+## Settings audit (v0.1.7)
+
+- Found/fixed: auto-play-next row still had duplicate row/Switch focus plus click-only semantics; now uses `SettingsToggleRow` with `toggleable(Role.Switch)` and `Switch(onCheckedChange = null)`.
+- Toggle writes now use atomic DataStore edits (`toggleAutoPlayNext`, `toggleSubtitleBold`, `toggleSubtitleItalic`) so rapid double-taps cannot overwrite each other; stepper icons disable at bounds.
+- Preferred subtitle language list replaced by compact horizontally scrolling choice chips (same selectable/radio semantics + focus bring-into-view), keeping subtitle appearance reachable without scrolling through 13 rows.
+- Horizontal choice chips request bring-into-view on focus for TV D-pad; preview height increased to avoid clipping at position 100%; addon shortcut uses `Role.Button`.
+- Added instrumentation `SettingsPreferencesInstrumentedTest.settingsTogglesAndStyleAdjustmentsPersistAtomically` for concurrent toggles/adjustments, clamping (font/outline/position), bold/italic, invalid font/color normalization, and restore.
+- Follow-up oracle fixes: preview backdrop changed to dark gray so black outline layers are visible; disabled stepper icons now inherit disabled color; selected language chip scrolls into view on entry; preview parses any RGB hex (`subtitlePreviewColorArgb`); instrumentation now runs concurrent edits and asserts outline/position bounds.
+- Verification: 215 JVM tests pass, 7/7 emulator connected tests pass (`/tmp/opencode/settings-audit-connected2.log`), lint 0 errors / 20 warnings (`/tmp/opencode/settings-audit-final2.log`); emulator UI audit verified compact layout, toggle/language/font changes persist after force-stop + relaunch.

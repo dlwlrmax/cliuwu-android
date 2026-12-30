@@ -94,6 +94,12 @@ class AppPreferences(context: Context) {
         dataStore.edit { prefs -> prefs[AUTO_PLAY_NEXT] = enabled }
     }
 
+    suspend fun toggleAutoPlayNext() {
+        dataStore.edit { prefs ->
+            prefs[AUTO_PLAY_NEXT] = !(prefs[AUTO_PLAY_NEXT] ?: true)
+        }
+    }
+
     suspend fun setSubtitleLanguage(language: String) {
         dataStore.edit { prefs -> prefs[SUBTITLE_LANGUAGE] = language }
     }
@@ -147,8 +153,20 @@ class AppPreferences(context: Context) {
         dataStore.edit { prefs -> prefs[SUBTITLE_BOLD] = enabled }
     }
 
+    suspend fun toggleSubtitleBold() {
+        dataStore.edit { prefs ->
+            prefs[SUBTITLE_BOLD] = !(prefs[SUBTITLE_BOLD] ?: false)
+        }
+    }
+
     suspend fun setSubtitleItalic(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[SUBTITLE_ITALIC] = enabled }
+    }
+
+    suspend fun toggleSubtitleItalic() {
+        dataStore.edit { prefs ->
+            prefs[SUBTITLE_ITALIC] = !(prefs[SUBTITLE_ITALIC] ?: false)
+        }
     }
 
     suspend fun setDefaultPlaybackSpeed(speed: Double) {
