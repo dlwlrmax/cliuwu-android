@@ -1,6 +1,7 @@
 package com.cliuwu.app.player
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import `is`.xyz.mpv.MPV
@@ -81,6 +82,7 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
     private var pendingSubtitles: List<SubtitleCommand> = emptyList()
     private var subtitlesApplied = false
     private var manualSubtitleSelection = false
+    private val timePosGate = TimePosGate()
 
     private data class LoadRequest(
         val url: String,
@@ -98,8 +100,11 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
         mpv?.let { player ->
             scope.launch {
                 player.propFlow<Double>("time-pos", 0.0).collect { value ->
-                    val position = value.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
-                    _state.update { it.copy(positionSeconds = position) }
+                    if (!value.isFinite()) return@collect
+                    val position = value.coerceAtLeast(0.0)
+                    if (timePosGate.shouldEmit(position, SystemClock.elapsedRealtime())) {
+                        _state.update { it.copy(positionSeconds = position) }
+                    }
                 }
             }
             scope.launch {
@@ -162,6 +167,7 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
         pendingSubtitles = emptyList()
         subtitlesApplied = false
         manualSubtitleSelection = false
+        timePosGate.reset(options.startSeconds ?: 0.0)
         _state.update {
             it.copy(
                 ready = false,
@@ -263,6 +269,8 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
         val player = mpv ?: return
         val target = seconds.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: return
         player.command("seek", MpvConfig.secondsOptionValue((target * 1000.0).roundToLong()), "absolute")
+        timePosGate.reset(target)
+        _state.update { it.copy(positionSeconds = target) }
     }
 
     override fun selectSubtitleTrack(id: Int?) {

@@ -396,3 +396,14 @@ ANDROID_SERIAL=GYZSKNJJTCUWEUPJ ./gradlew :app:connectedDebugAndroidTest --conso
   stepper icons use disabled color; selected language chip auto-scrolls into
   view; arbitrary RGB hex preview colors supported; concurrent preference edit
   instrumentation covers toggles and outline/position bounds.
+
+## Runtime performance pass (v0.1.8)
+
+- Throttle player `time-pos` StateFlow emissions to 250ms (seek jumps emit
+  immediately) via `TimePosGate`.
+- Keep 5s resume persistence but coalesce Room library progress writes to every
+  3rd savable periodic tick; pause/back/next/seek/EOF force immediate persistence.
+- Seek updates engine position optimistically and persists target immediately;
+  non-finite `time-pos` samples ignored; gate/coalescer reset per engine load.
+- Remaining candidates: dedicated position flow split, manifest/catalog TTL
+  cache, Detail stream/artwork preload, Gradle configuration cache.

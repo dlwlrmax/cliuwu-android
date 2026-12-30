@@ -40,9 +40,11 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlayerViewModelTest {
+    private val mainDispatcher = UnconfinedTestDispatcher()
+
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setMain(mainDispatcher)
     }
 
     @After
@@ -335,6 +337,83 @@ class PlayerViewModelTest {
 
         assertEquals("tt1:1:1", viewModel.activeSelection.value.videoId)
         assertEquals(2, engine.loadCalls)
+    }
+
+    @Test
+    fun seekImmediatelyPersistsTargetResumeProgressAndResetsCompletion() {
+        val engine = FakeEngine()
+        val library = FakeLibrary()
+        val store = FakeResumeStore()
+        val viewModel = createViewModel(engine = engine, library = library, store = store)
+
+        engine.stateValue = EngineState(
+            ready = true,
+            paused = false,
+            positionSeconds = 580.0,
+            durationSeconds = 600.0,
+        )
+        engine.stateValue = engine.stateValue.copy(paused = true)
+        assertEquals(listOf("tt1:1:1"), library.completed)
+
+        viewModel.seekBy(-500.0)
+        assertEquals(listOf(80.0), engine.seeks)
+        assertTrue(store.saved.any { it.second == 80_000L })
+        assertEquals(80_000L, library.progress.last().second)
+
+        engine.stateValue = engine.stateValue.copy(ended = true, paused = true)
+        assertEquals(listOf("tt1:1:1", "tt1:1:1"), library.completed)
+    }
+
+    @Test
+    fun seekBelowResumeThresholdClearsResumeAndLibraryProgress() {
+        val engine = FakeEngine()
+        val library = FakeLibrary()
+        val store = FakeResumeStore(initialPositionMs = 120_000L)
+        val viewModel = createViewModel(engine = engine, library = library, store = store)
+
+        val ready = EngineState(
+            ready = true,
+            paused = true,
+            positionSeconds = 120.0,
+            durationSeconds = 600.0,
+        )
+        engine.stateValue = ready
+        viewModel.seekToFraction(0f)
+        assertEquals(listOf(0.0), engine.seeks)
+        assertTrue(store.cleared.isNotEmpty())
+        assertEquals("tt1:1:1", library.cleared.last())
+    }
+
+    @Test
+    fun periodicProgressWritesCoalesceWhilePauseFlushesImmediately() {
+        val engine = FakeEngine()
+        val library = FakeLibrary()
+        val store = FakeResumeStore()
+        val viewModel = createViewModel(engine = engine, library = library, store = store)
+
+        engine.stateValue = EngineState(
+            ready = true,
+            paused = false,
+            positionSeconds = 30.0,
+            durationSeconds = 600.0,
+        )
+        assertEquals(0, library.progress.size)
+
+        repeat(2) {
+            mainDispatcher.scheduler.advanceTimeBy(5_000)
+            mainDispatcher.scheduler.runCurrent()
+        }
+        assertTrue(store.saved.any { it.second == 30_000L })
+        assertEquals(0, library.progress.size)
+
+        mainDispatcher.scheduler.advanceTimeBy(5_000)
+        mainDispatcher.scheduler.runCurrent()
+        assertEquals(30_000L, library.progress.single().second)
+
+        engine.stateValue = engine.stateValue.copy(positionSeconds = 40.0)
+        viewModel.pause()
+        assertEquals(40_000L, library.progress.last().second)
+        assertEquals(40_000L, store.saved.last().second)
     }
 
     @Test
@@ -1033,6 +1112,7 @@ class PlayerViewModelTest {
         val started = mutableListOf<String>()
         val progress = mutableListOf<Pair<String, Long>>()
         val completed = mutableListOf<String>()
+        val cleared = mutableListOf<String>()
 
         override fun recordStarted(selection: PlaybackSelection, durationMs: Long) {
             started += selection.videoId
@@ -1044,6 +1124,10 @@ class PlayerViewModelTest {
 
         override fun recordCompleted(selection: PlaybackSelection, durationMs: Long) {
             completed += selection.videoId
+        }
+
+        override fun clearProgress(selection: PlaybackSelection) {
+            cleared += selection.videoId
         }
     }
 

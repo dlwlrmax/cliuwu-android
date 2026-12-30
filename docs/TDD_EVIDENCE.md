@@ -1049,3 +1049,30 @@ pending.
 - Added instrumentation `SettingsPreferencesInstrumentedTest.settingsTogglesAndStyleAdjustmentsPersistAtomically` for concurrent toggles/adjustments, clamping (font/outline/position), bold/italic, invalid font/color normalization, and restore.
 - Follow-up oracle fixes: preview backdrop changed to dark gray so black outline layers are visible; disabled stepper icons now inherit disabled color; selected language chip scrolls into view on entry; preview parses any RGB hex (`subtitlePreviewColorArgb`); instrumentation now runs concurrent edits and asserts outline/position bounds.
 - Verification: 215 JVM tests pass, 7/7 emulator connected tests pass (`/tmp/opencode/settings-audit-connected2.log`), lint 0 errors / 20 warnings (`/tmp/opencode/settings-audit-final2.log`); emulator UI audit verified compact layout, toggle/language/font changes persist after force-stop + relaunch.
+
+## Runtime performance pass (v0.1.8)
+
+- `MpvPlayerEngine` now gates `time-pos` UI updates through `TimePosGate`
+  (250ms cadence, immediate emit on >=1.5s seek jump, invalid values ignored,
+  reset per load), cutting player StateFlow/Compose recompositions while keeping
+  seek feedback responsive.
+- `PlayerViewModel` keeps 5s resume writes but coalesces Room library/history
+  progress writes to every 3rd savable periodic tick; pause, seek, next, back
+  and EOF still flush/clear library immediately through a pure
+  `ProgressWriteCoalescer`. Seek below the 5s resume threshold clears resume
+  and library progress so stale checkpoints cannot restore.
+- Tests: `TimePosGateTest` (throttle + jump/invalid), `ProgressWriteCoalescerTest`
+  (coalesce + forced flush); full verification 222 JVM tests, 7/7 emulator
+  connected tests, lint 0 errors / 20 warnings (`/tmp/opencode/perf-final3.log`,
+  `/tmp/opencode/perf-connected2.log`).
+- Oracle follow-up fixes: non-finite `time-pos` samples skipped before gating;
+  seek resets gate + updates position optimistically and immediately persists
+  target resume/library (clears near-end completion correctly); coalescer reset
+  on engine load (retry/replay/new selection); seek below 5s clears resume and
+  library progress; docs specify every 3rd savable tick; tests added for seek
+  persistence, sub-threshold seek clear, periodic coalescing/forced pause flush,
+  reset/negative gate behavior.
+- Remaining opportunities: split high-frequency time into a dedicated flow to
+  avoid any PlayerScreen recomposition; in-memory TTL cache for public
+  manifests/catalog; preload Detail streams/artwork; enable Gradle configuration
+  cache after checking custom task compatibility.

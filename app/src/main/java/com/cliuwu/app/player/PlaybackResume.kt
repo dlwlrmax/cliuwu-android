@@ -18,4 +18,6 @@ object PlaybackResume {
 
     fun shouldClear(positionMs: Long, durationMs: Long): Boolean =
         durationMs > 0L && positionMs >= durationMs - END_MARGIN_MS
+
+    fun isBelowResumeThreshold(positionMs: Long): Boolean = positionMs < MIN_SAVE_MS
 }

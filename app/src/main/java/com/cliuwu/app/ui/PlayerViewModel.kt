@@ -81,6 +81,7 @@ class PlayerViewModel(
     private val prefetchedSubtitles = mutableMapOf<String, Deferred<SubtitlesResult?>>()
     private var recordedCompletedFor: String? = null
     private var selectionGeneration = 0
+    private val progressWrites = ProgressWriteCoalescer(everyTicks = 3)
 
     private sealed interface NextResolution {
         data class Found(val selection: PlaybackSelection) : NextResolution
@@ -107,7 +108,7 @@ class PlayerViewModel(
         viewModelScope.launch {
             while (isActive) {
                 delay(RESUME_SAVE_INTERVAL_MS)
-                savePosition()
+                savePosition(forceLibrary = false)
             }
         }
 
@@ -169,13 +170,21 @@ class PlayerViewModel(
         val state = engineState.value
         if (!state.ready || state.ended) return
         val target = (state.positionSeconds + deltaSeconds).coerceAtLeast(0.0)
-        engine.seekTo(if (state.durationSeconds > 0.0) target.coerceAtMost(state.durationSeconds) else target)
+        val clamped = if (state.durationSeconds > 0.0) {
+            target.coerceAtMost(state.durationSeconds)
+        } else {
+            target
+        }
+        engine.seekTo(clamped)
+        savePosition(positionOverrideSeconds = clamped)
     }
 
     fun seekToFraction(fraction: Float) {
         val state = engineState.value
         if (!state.ready || state.ended || state.durationSeconds <= 0.0) return
-        engine.seekTo(state.durationSeconds * fraction.coerceIn(0f, 1f))
+        val target = state.durationSeconds * fraction.coerceIn(0f, 1f)
+        engine.seekTo(target)
+        savePosition(positionOverrideSeconds = target)
     }
 
     fun selectSubtitleTrack(id: Int?) = engine.selectSubtitleTrack(id)
@@ -281,6 +290,7 @@ class PlayerViewModel(
         PlaybackResume.positionKey(target.videoId)
 
     private fun loadEngine(speed: Double = defaultSpeed) {
+        progressWrites.reset()
         val current = _activeSelection.value
         val options = MpvConfig.options(
             current.stream.stream.requestHeaders(),
@@ -454,7 +464,10 @@ class PlayerViewModel(
         engine.setSubtitles(subtitleCommands)
     }
 
-    private fun savePosition() {
+    private fun savePosition(
+        forceLibrary: Boolean = true,
+        positionOverrideSeconds: Double? = null,
+    ) {
         if (released) return
         val state = engineState.value
         val current = _activeSelection.value
@@ -466,14 +479,23 @@ class PlayerViewModel(
         }
         if (!state.ready || state.errorMessage != null) return
 
-        val positionMs = toDurationMs(state.positionSeconds)
+        val positionMs = toDurationMs(positionOverrideSeconds ?: state.positionSeconds)
         val durationMs = toDurationMs(state.durationSeconds)
+        if (positionOverrideSeconds != null && PlaybackResume.isBelowResumeThreshold(positionMs)) {
+            recordedCompletedFor = null
+            resumePositionMs = 0L
+            resumeStore.clearAsync(resumeKey(current))
+            library.clearProgress(current)
+            return
+        }
         when {
             PlaybackResume.shouldSave(positionMs, durationMs) -> {
                 recordedCompletedFor = null
                 resumePositionMs = positionMs
                 resumeStore.saveAsync(resumeKey(current), positionMs)
-                library.recordProgress(current, positionMs, durationMs)
+                if (progressWrites.shouldWrite(forceLibrary)) {
+                    library.recordProgress(current, positionMs, durationMs)
+                }
             }
             PlaybackResume.shouldClear(positionMs, durationMs) -> {
                 resumePositionMs = 0L

@@ -21,6 +21,7 @@ interface PlaybackLibrary {
     fun recordStarted(selection: PlaybackSelection, durationMs: Long)
     fun recordProgress(selection: PlaybackSelection, positionMs: Long, durationMs: Long)
     fun recordCompleted(selection: PlaybackSelection, durationMs: Long)
+    fun clearProgress(selection: PlaybackSelection)
 
     companion object {
         val NoOp = object : PlaybackLibrary {
@@ -31,6 +32,7 @@ interface PlaybackLibrary {
                 durationMs: Long,
             ) = Unit
             override fun recordCompleted(selection: PlaybackSelection, durationMs: Long) = Unit
+            override fun clearProgress(selection: PlaybackSelection) = Unit
         }
     }
 }
@@ -220,6 +222,12 @@ class LibraryRepository(
             dao.upsertHistory(
                 toHistoryEntity(selection, durationMs.coerceAtLeast(0L), durationMs, completed = true, timestamp),
             )
+        }
+    }
+
+    override fun clearProgress(selection: PlaybackSelection) {
+        queue.trySend {
+            dao.deleteProgressForMedia(selection.mediaId, selection.mediaType, selection.videoId)
         }
     }
 
