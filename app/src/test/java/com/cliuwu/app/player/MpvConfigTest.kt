@@ -299,6 +299,11 @@ class MpvConfigStyleTest {
         org.junit.Assert.assertEquals("Dancing Script", MpvConfig.mpvFontFamily("cursive"))
         org.junit.Assert.assertEquals("Coming Soon", MpvConfig.mpvFontFamily("casual"))
         org.junit.Assert.assertEquals("Carrois Gothic SC", MpvConfig.mpvFontFamily("sans-serif-smallcaps"))
+        org.junit.Assert.assertEquals("Itim", MpvConfig.mpvFontFamily("itim"))
+        org.junit.Assert.assertEquals(
+            java.io.File("/tmp/files/mpv/fonts"),
+            MpvConfig.bundledFontsDir(java.io.File("/tmp/files")),
+        )
         org.junit.Assert.assertEquals("sans-serif", MpvConfig.mpvFontFamily("unknown"))
         val style = SubtitleStyle(fontFamily = "cursive")
         org.junit.Assert.assertTrue(

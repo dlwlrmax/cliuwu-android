@@ -13,7 +13,7 @@ Personal project. Android TV layout/D-pad support, release signing, and GitHub s
 - Gradle 8.14.3 wrapper
 - Navigation Compose
 - OkHttp, kotlinx.serialization, Room, DataStore, Coil 3 (images)
-- Be Vietnam Pro + JetBrains Mono bundled fonts
+- Be Vietnam Pro + JetBrains Mono bundled UI fonts; system subtitle fonts plus bundled Itim (OFL)
 - Dark design tokens: Ink, Surface, Elevated, Ivory, Muted, Tungsten, Cached
 - Tests: JUnit + MockWebServer
 

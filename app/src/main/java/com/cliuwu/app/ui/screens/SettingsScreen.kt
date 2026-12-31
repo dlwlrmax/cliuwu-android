@@ -493,7 +493,7 @@ private fun SettingsChoiceRow(
 
 @Composable
 private fun SubtitlePreviewCard(style: SubtitleStyle) {
-    val family = previewFontFamily(style.fontFamily)
+    val family = previewFontFamily(style.fontFamily, androidx.compose.ui.platform.LocalContext.current.assets)
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = Color(0xFF2B3038),
@@ -539,11 +539,12 @@ private fun SubtitlePreviewCard(style: SubtitleStyle) {
     }
 }
 
-private fun previewFontFamily(name: String): FontFamily = when (MpvConfig.normalizeFontFamily(name)) {
+private fun previewFontFamily(name: String, assets: android.content.res.AssetManager): FontFamily = when (MpvConfig.normalizeFontFamily(name)) {
     "serif" -> FontFamily.Serif
     "monospace" -> FontFamily.Monospace
     "cursive" -> FontFamily.Cursive
     "sans-serif" -> FontFamily.SansSerif
+    "itim" -> FontFamily(Typeface.createFromAsset(assets, "fonts/Itim-Regular.ttf"))
     else -> FontFamily(Typeface.create(name, Typeface.NORMAL))
 }
 

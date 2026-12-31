@@ -437,7 +437,7 @@ warnings.
 
 ## Fonts, Stremio account sync, and additional settings
 
-- More system subtitle fonts with preview + mpv family mapping.
+- More system subtitle fonts with preview + mpv family mapping, plus bundled Itim (OFL) asset copied to `filesDir/mpv/fonts` and `sub-fonts-dir` applied as app-managed (non-fatal warning if rejected).
 - Stremio account login/auth-key flow, addon and library sync (local data stays Room/DataStore; password never stored).
 - New settings: hardware decoding (`hwdec auto/no`), Stremio account section, clear watch history/progress/resume positions.
 - Tests added for account client/sync, remote library import/clear, font mapping, hardware decoding option.

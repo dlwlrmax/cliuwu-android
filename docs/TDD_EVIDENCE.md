@@ -1146,3 +1146,9 @@ Implemented:
 - Verification: Oracle fixes: secrets use non-saved state and password keyboard; remote import uses `shouldClear` and only saves valid progress; favorite metadata/local newer progress preserved; clear/import serialized through repository queue; sync applies disabled flag and imports flagged completions; response read bounded; timestamps accept numeric/offset forms; hwdec keeps custom mpv config unless software mode explicitly selected; logout/clear errors handled; invalid fonts normalized in preview.
 
 Final verification: 236 JVM tests passed, 0 failures/errors/skipped; lint 0 errors / 20 warnings; debug/release builds passed (`/tmp/opencode/fonts-sync-oracle-final.log`), `git diff --check` clean.
+
+## Bundled Itim subtitle font
+
+- Added single bundled OFL font asset `fonts/Itim-Regular.ttf` (license `assets/licenses/Itim-OFL.txt`), Settings choice `Itim`, preview via `Typeface.createFromAsset`, and mpv mapping `Itim`.
+- Engine copies asset once to `filesDir/mpv/fonts/Itim-Regular.ttf` and sets `sub-fonts-dir` (non-fatal warning if rejected), after user custom config.
+- Verification: 236 JVM tests pass, lint 0 errors/20 warnings, debug + release builds pass (`/tmp/opencode/itim-final.log`).

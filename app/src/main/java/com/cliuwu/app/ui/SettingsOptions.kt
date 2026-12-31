@@ -20,6 +20,7 @@ object SettingsOptions {
         SettingsChoice("cursive", "Viết tay"),
         SettingsChoice("casual", "Casual"),
         SettingsChoice("sans-serif-smallcaps", "Small Caps"),
+        SettingsChoice("itim", "Itim"),
     )
 
     val subtitleColors: List<SettingsChoice> = listOf(

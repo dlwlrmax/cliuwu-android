@@ -27,6 +27,7 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
     override val positionSeconds: StateFlow<Double> = _positionSeconds.asStateFlow()
     private val appFilesDir = context.applicationContext.filesDir
     private val caFile = File(MpvConfig.tlsCaFile(appFilesDir))
+    private val itimFile = File(MpvConfig.bundledFontsDir(appFilesDir), "Itim-Regular.ttf")
 
     private val mpv: MPV? = try {
         val appContext = context.applicationContext
@@ -37,6 +38,11 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
             targetFile = caFile,
         )
         if (!copied) error("CA bundle unavailable")
+        val fontCopied = MpvConfig.ensureBundledFont(
+            openAsset = { appContext.assets.open("fonts/Itim-Regular.ttf") },
+            targetFile = itimFile,
+        )
+        if (!fontCopied) Log.w(TAG, "Bundled subtitle font unavailable")
         val player = MPV(appContext)
         try {
             if (player.setOptionString("tls-ca-file", caFile.absolutePath) < 0) {
@@ -57,6 +63,12 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
             for ((name, value) in MpvConfig.forcedOptions(caFile.absolutePath)) {
                 if (player.setOptionString(name, value) < 0) {
                     error("mpv option rejected: $name")
+                }
+            }
+            if (fontCopied) {
+                val fontsDir = MpvConfig.bundledFontsDir(appFilesDir).absolutePath
+                if (player.setOptionString("sub-fonts-dir", fontsDir) < 0) {
+                    Log.w(TAG, "Failed to apply playback option sub-fonts-dir")
                 }
             }
             player

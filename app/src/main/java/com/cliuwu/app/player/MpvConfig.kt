@@ -83,7 +83,10 @@ object MpvConfig {
         "cursive",
         "casual",
         "sans-serif-smallcaps",
+        "itim",
     )
+
+    fun bundledFontsDir(filesDir: File): File = File(filesDir, "mpv/fonts")
 
     fun mpvFontFamily(fontFamily: String): String = when (normalizeFontFamily(fontFamily)) {
         "sans-serif-condensed" -> "Roboto Condensed"
@@ -91,6 +94,7 @@ object MpvConfig {
         "cursive" -> "Dancing Script"
         "casual" -> "Coming Soon"
         "sans-serif-smallcaps" -> "Carrois Gothic SC"
+        "itim" -> "Itim"
         else -> normalizeFontFamily(fontFamily)
     }
     private val colorPattern = Regex("^#[0-9A-Fa-f]{6}$")
@@ -193,6 +197,9 @@ object MpvConfig {
 
     fun tlsCaFile(filesDir: File): String =
         File(filesDir, "cacert.pem").absolutePath
+
+    fun ensureBundledFont(openAsset: () -> InputStream?, targetFile: File): Boolean =
+        ensureCaBundle(openAsset, targetFile)
 
     fun ensureCaBundle(openAsset: () -> InputStream?, targetFile: File): Boolean {
         return try {
