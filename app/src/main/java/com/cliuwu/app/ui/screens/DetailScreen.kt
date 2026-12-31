@@ -1,9 +1,13 @@
 package com.cliuwu.app.ui.screens
 
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +31,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
@@ -35,6 +38,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -62,6 +67,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,6 +94,7 @@ import com.cliuwu.app.ui.components.EmptyHint
 import com.cliuwu.app.ui.components.ErrorState
 import com.cliuwu.app.ui.components.focusRing
 import com.cliuwu.app.ui.components.LoadingState
+import com.cliuwu.app.ui.MediaActions
 import com.cliuwu.app.ui.components.Tag
 import com.cliuwu.app.ui.theme.Border
 import com.cliuwu.app.ui.theme.Cached
@@ -115,6 +124,7 @@ fun DetailScreen(
     requestedVideoId: String? = null,
     onBack: () -> Unit,
     onPlay: (PlaybackSelection) -> Unit,
+    onOpenAddons: () -> Unit = {},
 ) {
     val favoriteFlow = remember(mediaId, type, library) {
         library.observeIsFavorite(mediaId, type)
@@ -198,6 +208,7 @@ fun DetailScreen(
         onToggleFavorite = { library.toggleFavoriteAsync(media) },
         onPlayDefault = { pickerTarget = defaultTarget },
         onEpisodeClick = { episode -> pickerTarget = PickerTarget(episode.videoId, episodeLabel(episode)) },
+        onOpenAddons = onOpenAddons,
     )
 
     val target = pickerTarget
@@ -246,6 +257,7 @@ private fun DetailContent(
     onToggleFavorite: () -> Unit,
     onPlayDefault: () -> Unit,
     onEpisodeClick: (Episode) -> Unit,
+    onOpenAddons: () -> Unit,
 ) {
     val episodes = media.episodes
     val seasonGroups = remember(episodes) { episodes.groupBy { it.season } }
@@ -262,6 +274,7 @@ private fun DetailContent(
                 onBack = onBack,
                 onToggleFavorite = onToggleFavorite,
                 onPlay = onPlayDefault,
+                onOpenAddons = onOpenAddons,
             )
         }
         item {
@@ -365,7 +378,11 @@ private fun DetailHeader(
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
     onPlay: () -> Unit,
+    onOpenAddons: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var menuExpanded by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -404,8 +421,48 @@ private fun DetailHeader(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            RoundIconButton(onClick = {}, contentDescription = "Thêm") {
-                Icon(Icons.Rounded.MoreVert, contentDescription = null, tint = Ivory)
+            Box {
+                RoundIconButton(onClick = { menuExpanded = true }, contentDescription = "Tùy chọn") {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = null, tint = Ivory)
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = Surface,
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Chia sẻ", color = Ivory) },
+                        onClick = {
+                            menuExpanded = false
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(
+                                    Intent.EXTRA_TEXT,
+                                    MediaActions.shareText(media.title, media.meta, media.id),
+                                )
+                            }
+                            runCatching { context.startActivity(Intent.createChooser(send, "Chia sẻ")) }
+                                .onFailure {
+                                    Toast.makeText(context, "Không thể chia sẻ", Toast.LENGTH_SHORT).show()
+                                }
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Sao chép ID", color = Ivory) },
+                        onClick = {
+                            menuExpanded = false
+                            clipboard.setText(AnnotatedString(media.id))
+                            Toast.makeText(context, "Đã sao chép ID", Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Quản lý addon", color = Ivory) },
+                        onClick = {
+                            menuExpanded = false
+                            onOpenAddons()
+                        },
+                    )
+                }
             }
         }
         Column(
@@ -451,9 +508,6 @@ private fun DetailHeader(
                     Spacer(Modifier.width(5.dp))
                     Text(if (favorite) "Đã lưu" else "Lưu", style = MaterialTheme.typography.labelLarge)
                 }
-                RoundIconButton(onClick = {}, contentDescription = "Tải về") {
-                    Icon(Icons.Rounded.Download, contentDescription = null, tint = Ivory)
-                }
             }
         }
     }
@@ -472,6 +526,7 @@ private fun RoundIconButton(
             .clip(CircleShape)
             .background(Ink.copy(alpha = 0.5f))
             .focusRing(CircleShape)
+            .semantics { this.contentDescription = contentDescription }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

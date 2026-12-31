@@ -23,7 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -247,9 +246,6 @@ fun AddonsScreen(
                 AppUpdateCard(updater)
             }
             item {
-                SyncRow()
-            }
-            item {
                 Text(
                     "Dùng mũi tên để sắp thứ tự ưu tiên nguồn",
                     style = MaterialTheme.typography.bodySmall,
@@ -463,60 +459,6 @@ private fun AddonRow(
                 uncheckedThumbColor = Muted,
                 uncheckedTrackColor = Elevated,
                 uncheckedBorderColor = Border,
-            ),
-        )
-    }
-}
-
-@Composable
-private fun SyncRow() {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF12171E))
-            .border(1.dp, Border, RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF332719))
-                .border(1.dp, Ivory.copy(alpha = 0.1f), RoundedCornerShape(12.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Sync,
-                contentDescription = null,
-                tint = Tungsten,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                "Đồng bộ tài khoản Stremio",
-                style = MaterialTheme.typography.titleSmall,
-                color = Ivory,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                "Mang addon, thư viện sang máy khác · sắp có",
-                style = MaterialTheme.typography.bodySmall,
-                color = Muted,
-            )
-        }
-        Switch(
-            checked = false,
-            onCheckedChange = null,
-            enabled = false,
-            colors = SwitchDefaults.colors(
-                disabledCheckedThumbColor = Muted,
-                disabledUncheckedThumbColor = Muted,
-                disabledUncheckedTrackColor = Elevated,
-                disabledUncheckedBorderColor = Border,
             ),
         )
     }

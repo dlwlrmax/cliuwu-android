@@ -202,6 +202,9 @@ fun CliuwuApp(container: AppContainer) {
                         playbackViewModel.selection = selection
                         navController.navigate("player")
                     },
+                    onOpenAddons = {
+                        navController.navigate("addons") { launchSingleTop = true }
+                    },
                 )
             }
             composable("player") {

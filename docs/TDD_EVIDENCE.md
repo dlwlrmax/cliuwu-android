@@ -1102,3 +1102,17 @@ pending.
   Final verification: 223 JVM tests, lint 0 errors / 20 warnings, emulator
   connected 7/7 (`/tmp/opencode/perf-oracle3-final.log`,
   `/tmp/opencode/perf-oracle3-connected.log`).
+
+## Placeholder controls cleanup (v0.1.10)
+
+- Detail header ⋮ menu now has working Share, Copy ID, and Open Addon
+  Manager actions; Share text is tested by `MediaActionsTest`.
+- Removed nonfunctional Detail Download icon, Library Downloads tab, and
+  disabled Stremio account-sync placeholder row until those features are
+  implemented.
+- Oracle fixes: header icon buttons expose content descriptions; invalid restored
+  Library tab falls back to Continue Watching.
+- RED: `MediaActionsTest` failed to compile without `MediaActions`
+  (`/tmp/opencode/placeholders-red.log`). GREEN: 224 JVM tests pass, lint 0
+  errors / 20 warnings, debug and release builds pass
+  (`/tmp/opencode/placeholders-final2.log`).

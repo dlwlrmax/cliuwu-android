@@ -56,8 +56,9 @@ fun LibraryScreen(
         onOpenDetail(type, id)
     },
 ) {
-    var tab by rememberSaveable { mutableStateOf("Tiếp tục") }
-    val tabs = listOf("Tiếp tục", "Yêu thích", "Lịch sử", "Tải về")
+    var savedTab by rememberSaveable { mutableStateOf("Tiếp tục") }
+    val tabs = listOf("Tiếp tục", "Yêu thích", "Lịch sử")
+    val tab = savedTab.takeIf { it in tabs } ?: tabs.first()
     val continueWatching by remember(library) { library.observeContinueWatching() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val favorites by remember(library) { library.observeFavorites() }
@@ -95,7 +96,7 @@ fun LibraryScreen(
                         .clip(RoundedCornerShape(50))
                         .background(if (selected) Tungsten else Color.Transparent)
                         .focusRing(RoundedCornerShape(50))
-                        .clickable { tab = label }
+                        .clickable { savedTab = label }
                         .padding(vertical = 9.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -165,12 +166,7 @@ fun LibraryScreen(
                     HistoryList(items = history, onOpenDetail = onOpenDetail)
                 }
             }
-            else -> {
-                EmptyHint(
-                    text = "Chưa có bản tải về.",
-                    modifier = Modifier.padding(top = 48.dp),
-                )
-            }
+            else -> Unit
         }
     }
 }

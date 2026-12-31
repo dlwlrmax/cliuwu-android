@@ -421,3 +421,8 @@ Oracle hardening: removed stale `EngineState.positionSeconds`; explicit fake
 position flow updates; execution-time `validateReleaseSigning` task protects
 cached release builds; final 223 JVM tests, connected 7/7, lint 0 errors / 20
 warnings.
+
+## Placeholder controls cleanup (v0.1.10)
+
+- Wired Detail ⋮ menu (Share, Copy ID, Open Addon Manager); removed dead
+  Download button, Downloads tab placeholder, and disabled Stremio sync row.
