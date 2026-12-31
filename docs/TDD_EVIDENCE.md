@@ -1116,3 +1116,22 @@ pending.
   (`/tmp/opencode/placeholders-red.log`). GREEN: 224 JVM tests pass, lint 0
   errors / 20 warnings, debug and release builds pass
   (`/tmp/opencode/placeholders-final2.log`).
+
+## Player auto-rotation (v0.1.11)
+
+- `playerOrientation(isTelevision, fullscreen)` maps phones to
+  `SCREEN_ORIENTATION_FULL_USER` during playback (landscape and portrait
+  follow the sensor when system auto-rotate is enabled, while respecting the
+  user's rotation lock) and locks
+  `SENSOR_LANDSCAPE` only while fullscreen is enabled. Television remains
+  `UNSPECIFIED`.
+- RED: `AppLayoutPolicyTest.playerAutoRotatesOnPhonesAndLocksLandscapeInFullscreen`
+  failed unresolved before implementation (`/tmp/opencode/orient-red.log`).
+- Device checks on CPH1912 API 27 (app 0.1.11 personal, Local Test Streams):
+  - auto-rotate off: player stayed portrait `720x1424`, rotation `0`.
+  - auto-rotate on: player switched to landscape `1520x720`, rotation `1`.
+  - auto-rotate off again: returned portrait `720x1424`, rotation `0`; process
+    stayed alive, no fatal/ANR.
+- Android 14 emulator (app 0.1.11): active player switched
+  `ROTATION_0 -> 270 -> 180 -> ... -> 0` via `adb emu rotate`, process stayed
+  alive, no fatal/ANR.

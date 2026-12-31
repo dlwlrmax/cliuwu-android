@@ -1,10 +1,13 @@
 package com.cliuwu.app.ui.screens
 
+import com.cliuwu.app.ui.playerOrientation
+
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.database.ContentObserver
 import android.media.AudioManager
 import android.net.Uri
@@ -66,6 +69,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -194,6 +198,9 @@ fun PlayerScreen(
     val nextEpisodeError by viewModel.nextEpisodeError.collectAsStateWithLifecycle()
     val view = LocalView.current
     val activity = findActivity(view.context)
+    val configuration = LocalConfiguration.current
+    val isTelevision = configuration.uiMode and Configuration.UI_MODE_TYPE_MASK ==
+        Configuration.UI_MODE_TYPE_TELEVISION
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     var openSheet by rememberSaveable { mutableStateOf<PlayerSheet?>(null) }
     var pendingMpvImport by remember { mutableStateOf<Pair<ConfigImportKind, Uri>?>(null) }
@@ -219,12 +226,8 @@ fun PlayerScreen(
             mpvPickerError = "Thiết bị không có trình chọn tệp"
         }
     }
-    LaunchedEffect(activity, fullscreen) {
-        activity?.requestedOrientation = if (fullscreen) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
+    LaunchedEffect(activity, fullscreen, isTelevision) {
+        activity?.requestedOrientation = playerOrientation(isTelevision, fullscreen)
     }
     DisposableEffect(activity, view) {
         onDispose {

@@ -1,5 +1,6 @@
 package com.cliuwu.app.ui
 
+import android.content.pm.ActivityInfo
 import android.view.KeyEvent
 
 const val WIDE_LAYOUT_MIN_WIDTH_DP = 600
@@ -15,6 +16,12 @@ fun navigationLayout(isTelevision: Boolean, screenWidthDp: Int): NavigationLayou
     } else {
         NavigationLayout.BOTTOM_BAR
     }
+
+fun playerOrientation(isTelevision: Boolean, fullscreen: Boolean): Int = when {
+    isTelevision -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    fullscreen -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    else -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+}
 
 enum class PlayerKeyCommand {
     TOGGLE_PLAY,

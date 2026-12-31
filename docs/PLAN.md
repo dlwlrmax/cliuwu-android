@@ -426,3 +426,11 @@ warnings.
 
 - Wired Detail ⋮ menu (Share, Copy ID, Open Addon Manager); removed dead
   Download button, Downloads tab placeholder, and disabled Stremio sync row.
+
+## Player auto-rotation (v0.1.11)
+
+- Phone player now uses `FULL_USER` so rotating the device automatically
+  switches portrait/landscape when system auto-rotate is enabled while
+  respecting the rotation lock; fullscreen forces landscape; TV remains
+  unspecified. Verified on CPH1912 API 27 portrait/landscape auto-rotate
+  and Android 14 emulator rotate cycle.

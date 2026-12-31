@@ -1,5 +1,6 @@
 package com.cliuwu.app.ui
 
+import android.content.pm.ActivityInfo
 import android.view.KeyEvent
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -20,6 +21,26 @@ class AppLayoutPolicyTest {
         assertEquals(NavigationLayout.RAIL, navigationLayout(isTelevision = false, screenWidthDp = 600))
         assertEquals(NavigationLayout.RAIL, navigationLayout(isTelevision = false, screenWidthDp = 840))
         assertEquals(NavigationLayout.BOTTOM_BAR, navigationLayout(isTelevision = false, screenWidthDp = 599))
+    }
+
+    @Test
+    fun playerAutoRotatesOnPhonesAndLocksLandscapeInFullscreen() {
+        assertEquals(
+            ActivityInfo.SCREEN_ORIENTATION_FULL_USER,
+            playerOrientation(isTelevision = false, fullscreen = false),
+        )
+        assertEquals(
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
+            playerOrientation(isTelevision = false, fullscreen = true),
+        )
+        assertEquals(
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
+            playerOrientation(isTelevision = true, fullscreen = false),
+        )
+        assertEquals(
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
+            playerOrientation(isTelevision = true, fullscreen = true),
+        )
     }
 
     @Test
