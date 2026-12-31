@@ -434,3 +434,10 @@ warnings.
   respecting the rotation lock; fullscreen forces landscape; TV remains
   unspecified. Verified on CPH1912 API 27 portrait/landscape auto-rotate
   and Android 14 emulator rotate cycle.
+
+## Fonts, Stremio account sync, and additional settings
+
+- More system subtitle fonts with preview + mpv family mapping.
+- Stremio account login/auth-key flow, addon and library sync (local data stays Room/DataStore; password never stored).
+- New settings: hardware decoding (`hwdec auto/no`), Stremio account section, clear watch history/progress/resume positions.
+- Tests added for account client/sync, remote library import/clear, font mapping, hardware decoding option.

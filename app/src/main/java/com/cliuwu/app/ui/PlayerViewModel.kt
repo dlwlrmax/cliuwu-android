@@ -44,6 +44,7 @@ class PlayerViewModel(
     private val autoPlayNext: Flow<Boolean> = flowOf(true),
     private val subtitleStyle: Flow<SubtitleStyle> = flowOf(SubtitleStyle()),
     private val defaultPlaybackSpeed: Flow<Double> = flowOf(1.0),
+    private val hardwareDecoding: Flow<Boolean> = flowOf(true),
     private val resolveNextSelection: suspend (PlaybackSelection) -> PlaybackSelection? = { null },
 ) : ViewModel() {
     val engineState: StateFlow<EngineState> = engine.state
@@ -71,6 +72,7 @@ class PlayerViewModel(
     private var preferredLanguage = "vie"
     private var currentSubtitleStyle = SubtitleStyle()
     private var defaultSpeed = 1.0
+    private var useHardwareDecoding = true
     private var subtitleCommands: List<SubtitleCommand> = emptyList()
     private var subtitleGeneration = 0
     private var released = false
@@ -103,6 +105,7 @@ class PlayerViewModel(
             preferredLanguage = subtitleLanguage.firstOrDefault("vie")
             currentSubtitleStyle = subtitleStyle.firstOrDefault(SubtitleStyle())
             defaultSpeed = defaultPlaybackSpeed.firstOrDefault(1.0)
+            useHardwareDecoding = hardwareDecoding.firstOrDefault(true)
             loadSelection(selection)
         }
 
@@ -298,6 +301,7 @@ class PlayerViewModel(
             resumePositionMs,
             subtitleStyle = currentSubtitleStyle,
             playbackSpeed = speed,
+            hardwareDecoding = useHardwareDecoding,
         )
         engine.load(
             current.stream.stream.url.orEmpty(),
@@ -558,6 +562,7 @@ class PlayerViewModel(
                         autoPlayNext = preferences.autoPlayNext,
                         subtitleStyle = preferences.subtitleStyle,
                         defaultPlaybackSpeed = preferences.defaultPlaybackSpeed,
+                        hardwareDecoding = preferences.hardwareDecoding,
                         resolveNextSelection = resolve@{ current ->
                             val remaining = current.nextEpisodes
                             for ((index, next) in remaining.withIndex()) {

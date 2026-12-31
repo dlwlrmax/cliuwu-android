@@ -1135,3 +1135,14 @@ pending.
 - Android 14 emulator (app 0.1.11): active player switched
   `ROTATION_0 -> 270 -> 180 -> ... -> 0` via `adb emu rotate`, process stayed
   alive, no fatal/ANR.
+
+## Additional subtitle fonts, Stremio account sync, and settings (in progress)
+
+Implemented:
+- Extra subtitle font choices mapped to Android system families (`sans-serif-condensed`, `serif-monospace`, `cursive`, `casual`, `sans-serif-smallcaps`); preview uses matching Compose/Typeface families; mpv receives Android internal family names (`Roboto Condensed`, `Cutive Mono`, `Dancing Script`, `Coming Soon`, `Carrois Gothic SC`).
+- Stremio account login (`/api/login` and `/api/loginWithToken`), addon collection pull, datastore library pull, remote addon install respecting disabled flag, and library favorite/progress import. Auth key/email/name stored in private DataStore; password is never stored.
+- Settings additions: hardware decoding toggle (`hwdec=auto/no`), Stremio account section (login via email/password or Auth Key, sync addon/library, logout), and clear watch history/progress/resume data with confirmation.
+- New tests: `StremioAccountClientTest` (5), `LibraryRepositoryTest` remote import/clear cases, `MpvConfigTest` font/hardware decoding mapping, `SettingsOptionsTest` font list.
+- Verification: Oracle fixes: secrets use non-saved state and password keyboard; remote import uses `shouldClear` and only saves valid progress; favorite metadata/local newer progress preserved; clear/import serialized through repository queue; sync applies disabled flag and imports flagged completions; response read bounded; timestamps accept numeric/offset forms; hwdec keeps custom mpv config unless software mode explicitly selected; logout/clear errors handled; invalid fonts normalized in preview.
+
+Final verification: 236 JVM tests passed, 0 failures/errors/skipped; lint 0 errors / 20 warnings; debug/release builds passed (`/tmp/opencode/fonts-sync-oracle-final.log`), `git diff --check` clean.

@@ -293,6 +293,28 @@ class MpvConfigStyleTest {
     }
 
     @org.junit.Test
+    fun mapsExtraSubtitleFontsToSystemMpvFamilies() {
+        org.junit.Assert.assertEquals("Roboto Condensed", MpvConfig.mpvFontFamily("sans-serif-condensed"))
+        org.junit.Assert.assertEquals("Cutive Mono", MpvConfig.mpvFontFamily("serif-monospace"))
+        org.junit.Assert.assertEquals("Dancing Script", MpvConfig.mpvFontFamily("cursive"))
+        org.junit.Assert.assertEquals("Coming Soon", MpvConfig.mpvFontFamily("casual"))
+        org.junit.Assert.assertEquals("Carrois Gothic SC", MpvConfig.mpvFontFamily("sans-serif-smallcaps"))
+        org.junit.Assert.assertEquals("sans-serif", MpvConfig.mpvFontFamily("unknown"))
+        val style = SubtitleStyle(fontFamily = "cursive")
+        org.junit.Assert.assertTrue(
+            MpvConfig.styleOptions(style, 1.0).contains("sub-font" to "Dancing Script"),
+        )
+    }
+
+    @org.junit.Test
+    fun hardwareDecodingOptionCarriesThroughToMpvOptions() {
+        val defaults = MpvConfig.options(emptyMap(), 0L)
+        org.junit.Assert.assertTrue(defaults.hardwareDecoding)
+        val software = MpvConfig.options(emptyMap(), 0L, hardwareDecoding = false)
+        org.junit.Assert.assertFalse(software.hardwareDecoding)
+    }
+
+    @org.junit.Test
     fun normalizesInvalidFontAndColorValues() {
         org.junit.Assert.assertEquals("sans-serif", MpvConfig.normalizeFontFamily("comic"))
         org.junit.Assert.assertEquals("serif", MpvConfig.normalizeFontFamily(" Serif "))

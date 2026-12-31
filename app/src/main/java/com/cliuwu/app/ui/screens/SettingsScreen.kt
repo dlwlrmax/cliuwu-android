@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -28,14 +29,22 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,14 +54,22 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import android.graphics.Typeface
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cliuwu.app.BuildConfig
+import com.cliuwu.app.data.account.StremioAccountClient
+import com.cliuwu.app.data.account.StremioSyncRepository
+import com.cliuwu.app.data.account.StremioSyncTarget
 import com.cliuwu.app.data.local.AppPreferences
+import com.cliuwu.app.data.repository.LibraryRepository
 import com.cliuwu.app.data.update.AppUpdater
+import com.cliuwu.app.player.MpvConfig
 import com.cliuwu.app.player.SubtitleStyle
 import com.cliuwu.app.player.formatSpeed
 import com.cliuwu.app.ui.SettingsChoice
@@ -71,6 +88,10 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     preferences: AppPreferences,
     updater: AppUpdater,
+    accountClient: StremioAccountClient,
+    syncRepository: StremioSyncRepository,
+    syncTarget: StremioSyncTarget,
+    libraryRepository: LibraryRepository,
     onBack: () -> Unit,
     onOpenAddons: () -> Unit,
 ) {
@@ -84,6 +105,12 @@ fun SettingsScreen(
     val defaultSpeed by preferences.defaultPlaybackSpeed.collectAsStateWithLifecycle(
         initialValue = 1.0,
     )
+    val hardwareDecoding by preferences.hardwareDecoding.collectAsStateWithLifecycle(
+        initialValue = true,
+    )
+    val stremioAuthKey by preferences.stremioAuthKey.collectAsStateWithLifecycle(initialValue = "")
+    val stremioEmail by preferences.stremioEmail.collectAsStateWithLifecycle(initialValue = "")
+    val stremioName by preferences.stremioDisplayName.collectAsStateWithLifecycle(initialValue = "")
     val scope = rememberCoroutineScope()
 
     Column(
@@ -128,6 +155,15 @@ fun SettingsScreen(
                     description = "Tự chuyển tập khi hết phim, ưu tiên cùng binge group",
                     checked = autoPlayNext,
                     onToggle = { scope.launch { preferences.toggleAutoPlayNext() } },
+                )
+            }
+
+            item {
+                SettingsToggleRow(
+                    label = "Giải mã phần cứng",
+                    description = "Tắt nếu video bị crash hoặc mất hình trên máy này",
+                    checked = hardwareDecoding,
+                    onToggle = { scope.launch { preferences.toggleHardwareDecoding() } },
                 )
             }
 
@@ -272,6 +308,30 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
+
+            item { SettingsHeading("Tài khoản Stremio") }
+            item {
+                StremioAccountSection(
+                    accountClient = accountClient,
+                    syncRepository = syncRepository,
+                    syncTarget = syncTarget,
+                    authKey = stremioAuthKey,
+                    email = stremioEmail,
+                    displayName = stremioName,
+                    onSession = { session -> preferences.setStremioSession(session) },
+                    onLogout = { preferences.clearStremioSession() },
+                )
+            }
+
+            item { SettingsHeading("Dữ liệu xem") }
+            item {
+                ClearWatchDataRow(
+                    onClear = {
+                        libraryRepository.clearWatchData()
+                        preferences.clearResumePositions()
+                    },
+                )
             }
 
             item { SettingsHeading("Cập nhật ứng dụng") }
@@ -433,11 +493,7 @@ private fun SettingsChoiceRow(
 
 @Composable
 private fun SubtitlePreviewCard(style: SubtitleStyle) {
-    val family = when (style.fontFamily) {
-        "serif" -> FontFamily.Serif
-        "monospace" -> FontFamily.Monospace
-        else -> FontFamily.SansSerif
-    }
+    val family = previewFontFamily(style.fontFamily)
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = Color(0xFF2B3038),
@@ -480,6 +536,224 @@ private fun SubtitlePreviewCard(style: SubtitleStyle) {
                 modifier = baseModifier,
             )
         }
+    }
+}
+
+private fun previewFontFamily(name: String): FontFamily = when (MpvConfig.normalizeFontFamily(name)) {
+    "serif" -> FontFamily.Serif
+    "monospace" -> FontFamily.Monospace
+    "cursive" -> FontFamily.Cursive
+    "sans-serif" -> FontFamily.SansSerif
+    else -> FontFamily(Typeface.create(name, Typeface.NORMAL))
+}
+
+
+@Composable
+private fun StremioAccountSection(
+    accountClient: StremioAccountClient,
+    syncRepository: StremioSyncRepository,
+    syncTarget: StremioSyncTarget,
+    authKey: String,
+    email: String,
+    displayName: String,
+    onSession: suspend (com.cliuwu.app.data.account.StremioSession) -> Unit,
+    onLogout: suspend () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    if (authKey.isBlank()) {
+        var emailInput by rememberSaveable { mutableStateOf("") }
+        var passwordInput by remember { mutableStateOf("") }
+        var tokenInput by remember { mutableStateOf("") }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRing(RoundedCornerShape(12.dp))
+                .padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "Đăng nhập để đồng bộ addon và thư viện. Thông tin đăng nhập chỉ dùng để lấy Auth Key và không được gửi đi đâu khác.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+            )
+            OutlinedTextField(
+                value = emailInput,
+                onValueChange = { emailInput = it },
+                label = { Text("Email Stremio") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = passwordInput,
+                onValueChange = { passwordInput = it },
+                label = { Text("Mật khẩu") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                enabled = !busy && emailInput.isNotBlank() && passwordInput.isNotBlank(),
+                modifier = Modifier.focusRing(RoundedCornerShape(50)),
+                onClick = {
+                    busy = true
+                    message = "Đang đăng nhập…"
+                    scope.launch {
+                        try {
+                            val session = accountClient.login(emailInput, passwordInput)
+                            onSession(session)
+                            passwordInput = ""
+                            message = "Đã đăng nhập."
+                        } catch (error: Exception) {
+                            message = error.message ?: "Đăng nhập thất bại"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+            ) { Text("Đăng nhập") }
+            Text("Hoặc dán Auth Key có sẵn:", style = MaterialTheme.typography.bodySmall, color = Muted)
+            OutlinedTextField(
+                value = tokenInput,
+                onValueChange = { tokenInput = it },
+                label = { Text("Auth Key") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                enabled = !busy && tokenInput.isNotBlank(),
+                modifier = Modifier.focusRing(RoundedCornerShape(50)),
+                onClick = {
+                    busy = true
+                    message = "Đang kiểm tra Auth Key…"
+                    scope.launch {
+                        try {
+                            val session = accountClient.loginWithToken(tokenInput)
+                            onSession(session)
+                            tokenInput = ""
+                            message = "Đã đăng nhập."
+                        } catch (error: Exception) {
+                            message = error.message ?: "Auth Key không hợp lệ"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+            ) { Text("Dùng Auth Key") }
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRing(RoundedCornerShape(12.dp))
+                .padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                displayName.ifBlank { email.ifBlank { "Tài khoản Stremio" } },
+                color = Ivory,
+            )
+            if (email.isNotBlank()) {
+                Text(email, style = MaterialTheme.typography.bodySmall, color = Muted)
+            }
+            Button(
+                enabled = !busy,
+                modifier = Modifier.focusRing(RoundedCornerShape(50)),
+                onClick = {
+                    busy = true
+                    message = "Đang đồng bộ addon…"
+                    scope.launch {
+                        try {
+                            val summary = syncRepository.syncAddons(authKey, syncTarget)
+                            message = "Addon: thêm ${summary.succeeded}, đã có ${summary.skipped}, lỗi ${summary.failed}"
+                        } catch (error: Exception) {
+                            message = error.message ?: "Đồng bộ addon thất bại"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+            ) { Text("Đồng bộ addon") }
+            Button(
+                enabled = !busy,
+                modifier = Modifier.focusRing(RoundedCornerShape(50)),
+                onClick = {
+                    busy = true
+                    message = "Đang đồng bộ thư viện…"
+                    scope.launch {
+                        try {
+                            val summary = syncRepository.syncLibrary(authKey, syncTarget)
+                            message = "Thư viện: cập nhật ${summary.succeeded}, lỗi ${summary.failed}"
+                        } catch (error: Exception) {
+                            message = error.message ?: "Đồng bộ thư viện thất bại"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+            ) { Text("Đồng bộ thư viện") }
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            onLogout()
+                            message = null
+                        } catch (error: Exception) {
+                            message = error.message ?: "Đăng xuất thất bại"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+            ) { Text("Đăng xuất") }
+        }
+    }
+    message?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = Tungsten)
+    }
+}
+
+@Composable
+private fun ClearWatchDataRow(onClear: suspend () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var confirm by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Button(
+            modifier = Modifier.focusRing(RoundedCornerShape(50)),
+            onClick = { confirm = true },
+        ) { Text("Xoá lịch sử xem và tiến độ") }
+        message?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = Muted)
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Xoá dữ liệu xem?") },
+            text = { Text("Sẽ xoá lịch sử xem, tiến độ tiếp tục xem và vị trí đã lưu. Không ảnh hưởng addon hay yêu thích.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    scope.launch {
+                        try {
+                            onClear()
+                            message = "Đã xoá dữ liệu xem."
+                        } catch (error: Exception) {
+                            message = error.message ?: "Xoá dữ liệu thất bại"
+                        }
+                    }
+                }) { Text("Xoá") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirm = false }) { Text("Huỷ") }
+            },
+        )
     }
 }
 

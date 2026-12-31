@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.cliuwu.app.data.account.StremioSession
 import com.cliuwu.app.player.MpvConfig
 import com.cliuwu.app.player.SubtitleStyle
 import kotlinx.coroutines.flow.Flow
@@ -43,6 +44,14 @@ class AppPreferences(context: Context) {
     val defaultPlaybackSpeed: Flow<Double> = dataStore.data.map { prefs ->
         (prefs[DEFAULT_PLAYBACK_SPEED] ?: 1.0).coerceIn(0.25, 3.0)
     }
+
+    val hardwareDecoding: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[HARDWARE_DECODING] ?: true
+    }
+
+    val stremioAuthKey: Flow<String> = dataStore.data.map { prefs -> prefs[STREMIO_AUTH_KEY].orEmpty() }
+    val stremioEmail: Flow<String> = dataStore.data.map { prefs -> prefs[STREMIO_EMAIL].orEmpty() }
+    val stremioDisplayName: Flow<String> = dataStore.data.map { prefs -> prefs[STREMIO_NAME].orEmpty() }
 
     val defaultAddonsSeeded: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[DEFAULT_ADDONS_SEEDED] ?: false
@@ -173,6 +182,35 @@ class AppPreferences(context: Context) {
         dataStore.edit { prefs -> prefs[DEFAULT_PLAYBACK_SPEED] = speed.coerceIn(0.25, 3.0) }
     }
 
+    suspend fun toggleHardwareDecoding() {
+        dataStore.edit { prefs ->
+            prefs[HARDWARE_DECODING] = !(prefs[HARDWARE_DECODING] ?: true)
+        }
+    }
+
+    suspend fun setStremioSession(session: StremioSession) {
+        dataStore.edit { prefs ->
+            prefs[STREMIO_AUTH_KEY] = session.authKey
+            prefs[STREMIO_EMAIL] = session.email.orEmpty()
+            prefs[STREMIO_NAME] = session.displayName.orEmpty()
+        }
+    }
+
+    suspend fun clearStremioSession() {
+        dataStore.edit { prefs ->
+            prefs.remove(STREMIO_AUTH_KEY)
+            prefs.remove(STREMIO_EMAIL)
+            prefs.remove(STREMIO_NAME)
+        }
+    }
+
+    suspend fun clearResumePositions() {
+        dataStore.edit { prefs ->
+            val keys = prefs.asMap().keys.filter { it.name.startsWith(com.cliuwu.app.player.PlaybackResume.positionKey("")) }
+            keys.forEach { prefs.remove(it) }
+        }
+    }
+
     suspend fun resumePositionMs(key: String): Long =
         dataStore.data.first()[longPreferencesKey(key)] ?: 0L
 
@@ -202,6 +240,10 @@ class AppPreferences(context: Context) {
         val SUBTITLE_BOLD = booleanPreferencesKey("subtitle_bold")
         val SUBTITLE_ITALIC = booleanPreferencesKey("subtitle_italic")
         val DEFAULT_PLAYBACK_SPEED = doublePreferencesKey("default_playback_speed")
+        val HARDWARE_DECODING = booleanPreferencesKey("hardware_decoding")
+        val STREMIO_AUTH_KEY = stringPreferencesKey("stremio_auth_key")
+        val STREMIO_EMAIL = stringPreferencesKey("stremio_email")
+        val STREMIO_NAME = stringPreferencesKey("stremio_name")
         val DEFAULT_ADDONS_SEEDED = booleanPreferencesKey("default_addons_seeded")
         val DEFAULT_ADDON_PROCESSED = stringSetPreferencesKey("default_addon_processed")
         val DEFAULT_ADDON_FAILURES = stringPreferencesKey("default_addon_failures")

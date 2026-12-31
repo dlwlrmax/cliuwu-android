@@ -22,6 +22,7 @@ data class MpvOptions(
     val startSeconds: Double?,
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),
     val playbackSpeed: Double = 1.0,
+    val hardwareDecoding: Boolean = true,
 )
 
 data class SubtitleCommand(
@@ -43,6 +44,7 @@ object MpvConfig {
         resumePositionMs: Long,
         subtitleStyle: SubtitleStyle = SubtitleStyle(),
         playbackSpeed: Double = 1.0,
+        hardwareDecoding: Boolean = true,
     ): MpvOptions {
         var userAgent: String? = null
         val headerFields = mutableListOf<String>()
@@ -68,10 +70,29 @@ object MpvConfig {
             startSeconds = PlaybackResume.startSeconds(resumePositionMs),
             subtitleStyle = subtitleStyle,
             playbackSpeed = playbackSpeed.coerceIn(0.25, 3.0),
+            hardwareDecoding = hardwareDecoding,
         )
     }
 
-    private val allowedFonts = setOf("sans-serif", "serif", "monospace")
+    private val allowedFonts = setOf(
+        "sans-serif",
+        "sans-serif-condensed",
+        "serif",
+        "serif-monospace",
+        "monospace",
+        "cursive",
+        "casual",
+        "sans-serif-smallcaps",
+    )
+
+    fun mpvFontFamily(fontFamily: String): String = when (normalizeFontFamily(fontFamily)) {
+        "sans-serif-condensed" -> "Roboto Condensed"
+        "serif-monospace" -> "Cutive Mono"
+        "cursive" -> "Dancing Script"
+        "casual" -> "Coming Soon"
+        "sans-serif-smallcaps" -> "Carrois Gothic SC"
+        else -> normalizeFontFamily(fontFamily)
+    }
     private val colorPattern = Regex("^#[0-9A-Fa-f]{6}$")
 
     fun normalizeFontFamily(fontFamily: String): String {
@@ -85,7 +106,7 @@ object MpvConfig {
     }
 
     fun styleOptions(style: SubtitleStyle, playbackSpeed: Double): List<Pair<String, String>> {
-        val font = normalizeFontFamily(style.fontFamily)
+        val font = mpvFontFamily(style.fontFamily)
         val color = normalizeSubtitleColor(style.color)
         return listOf(
             "sub-font-size" to style.fontSize.coerceIn(30, 80).toString(),

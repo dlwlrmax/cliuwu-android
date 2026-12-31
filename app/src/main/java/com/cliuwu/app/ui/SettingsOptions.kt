@@ -13,8 +13,13 @@ data class SettingsChoice(
 object SettingsOptions {
     val subtitleFonts: List<SettingsChoice> = listOf(
         SettingsChoice("sans-serif", "Mặc định"),
+        SettingsChoice("sans-serif-condensed", "Hẹp (Condensed)"),
         SettingsChoice("serif", "Serif"),
+        SettingsChoice("serif-monospace", "Typewriter"),
         SettingsChoice("monospace", "Monospace"),
+        SettingsChoice("cursive", "Viết tay"),
+        SettingsChoice("casual", "Casual"),
+        SettingsChoice("sans-serif-smallcaps", "Small Caps"),
     )
 
     val subtitleColors: List<SettingsChoice> = listOf(

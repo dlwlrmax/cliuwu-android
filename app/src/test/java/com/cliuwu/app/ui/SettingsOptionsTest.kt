@@ -50,6 +50,8 @@ class SettingsStyleOptionsTest {
         org.junit.Assert.assertTrue(SettingsOptions.subtitleFonts.any { it.value == "sans-serif" })
         org.junit.Assert.assertTrue(SettingsOptions.subtitleFonts.any { it.value == "serif" })
         org.junit.Assert.assertTrue(SettingsOptions.subtitleFonts.any { it.value == "monospace" })
+        org.junit.Assert.assertTrue(SettingsOptions.subtitleFonts.any { it.value == "cursive" })
+        org.junit.Assert.assertTrue(SettingsOptions.subtitleFonts.size >= 6)
         org.junit.Assert.assertTrue(SettingsOptions.subtitleColors.any { it.value == "#FFFFFF" })
         org.junit.Assert.assertTrue(SettingsOptions.subtitleColors.all { Regex("^#[0-9A-F]{6}$").matches(it.value) })
     }

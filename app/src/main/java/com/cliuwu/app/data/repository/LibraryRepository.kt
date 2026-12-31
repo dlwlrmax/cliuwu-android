@@ -1,6 +1,7 @@
 package com.cliuwu.app.data.repository
 
 import com.cliuwu.app.data.ArtStyle
+import com.cliuwu.app.data.account.StremioLibraryItem
 import com.cliuwu.app.data.MediaItem
 import com.cliuwu.app.data.formatTime
 import com.cliuwu.app.data.local.FavoriteEntity
@@ -8,10 +9,12 @@ import com.cliuwu.app.data.local.LibraryDao
 import com.cliuwu.app.data.local.WatchHistoryEntity
 import com.cliuwu.app.data.local.WatchProgressEntity
 import com.cliuwu.app.player.PlaybackResume
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -228,6 +231,125 @@ class LibraryRepository(
     override fun clearProgress(selection: PlaybackSelection) {
         queue.trySend {
             dao.deleteProgressForMedia(selection.mediaId, selection.mediaType, selection.videoId)
+        }
+    }
+
+    private suspend fun runQueued(work: suspend () -> Unit) {
+        val done = CompletableDeferred<Unit>()
+        queue.trySend {
+            try {
+                work()
+                done.complete(Unit)
+            } catch (error: Exception) {
+                done.completeExceptionally(error)
+            }
+        }
+        done.await()
+    }
+
+    suspend fun clearWatchData() {
+        runQueued {
+            dao.clearProgress()
+            dao.clearHistory()
+        }
+    }
+
+    suspend fun importRemoteFavorite(item: StremioLibraryItem) {
+        runQueued {
+            favoriteMutex.withLock {
+                if (dao.isFavorite(item.id, item.type)) return@withLock
+                dao.upsertFavorite(
+                    FavoriteEntity(
+                        mediaId = item.id,
+                        mediaType = item.type,
+                        title = item.name,
+                        year = 0,
+                        meta = "Stremio",
+                        artStyle = ArtStyle.AmberNight.name,
+                        posterUrl = item.posterUrl,
+                        backdropUrl = null,
+                        createdAt = item.lastModifiedMs ?: now(),
+                    ),
+                )
+            }
+        }
+    }
+
+    suspend fun importRemoteProgress(item: StremioLibraryItem) {
+        val videoId = item.videoId ?: return
+        runQueued {
+            val timestamp = item.lastModifiedMs ?: now()
+            val durationMs = item.durationMs
+            val positionMs = item.positionMs
+            val existingProgress = dao.observeProgress().first().firstOrNull { it.videoId == videoId }
+            val existingHistory = dao.observeHistory().first().firstOrNull { it.videoId == videoId }
+            if (existingProgress != null && existingProgress.updatedAt > timestamp) return@runQueued
+            val nearEnd = durationMs > 0L && PlaybackResume.shouldClear(positionMs, durationMs)
+            val completed = item.flaggedWatched || nearEnd
+            if (!completed && PlaybackResume.shouldSave(positionMs, durationMs)) {
+                if (existingHistory != null && existingHistory.watchedAt > timestamp) return@runQueued
+                val title = existingProgress?.title ?: item.name
+                val episodeLabel = existingProgress?.episodeLabel ?: "Tập đang xem"
+                val artStyle = existingProgress?.artStyle ?: ArtStyle.AmberNight.name
+                val poster = existingProgress?.posterUrl ?: item.posterUrl
+                val backdrop = existingProgress?.backdropUrl
+                dao.deleteProgressForMedia(item.id, item.type, videoId)
+                dao.upsertProgress(
+                    WatchProgressEntity(
+                        videoId = videoId,
+                        mediaId = item.id,
+                        mediaType = item.type,
+                        title = title,
+                        episodeLabel = episodeLabel,
+                        artStyle = artStyle,
+                        posterUrl = poster,
+                        backdropUrl = backdrop,
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        updatedAt = timestamp,
+                    ),
+                )
+                dao.upsertHistory(
+                    WatchHistoryEntity(
+                        videoId = videoId,
+                        mediaId = item.id,
+                        mediaType = item.type,
+                        title = title,
+                        episodeLabel = episodeLabel,
+                        artStyle = artStyle,
+                        posterUrl = poster,
+                        backdropUrl = backdrop,
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        completed = false,
+                        watchedAt = timestamp,
+                    ),
+                )
+            } else if (completed) {
+                if (existingHistory != null && existingHistory.watchedAt > timestamp) return@runQueued
+                val title = existingHistory?.title ?: item.name
+                val episodeLabel = existingHistory?.episodeLabel ?: "Đã xem"
+                val artStyle = existingHistory?.artStyle ?: ArtStyle.AmberNight.name
+                val poster = existingHistory?.posterUrl ?: item.posterUrl
+                val backdrop = existingHistory?.backdropUrl
+                dao.deleteProgress(videoId)
+                dao.upsertHistory(
+                    WatchHistoryEntity(
+                        videoId = videoId,
+                        mediaId = item.id,
+                        mediaType = item.type,
+                        title = title,
+                        episodeLabel = episodeLabel,
+                        artStyle = artStyle,
+                        posterUrl = poster,
+                        backdropUrl = backdrop,
+                        positionMs = durationMs,
+                        durationMs = durationMs,
+                        completed = true,
+                        watchedAt = timestamp,
+                    ),
+                )
+            }
         }
     }
 

@@ -197,6 +197,106 @@ class LibraryRepositoryTest {
         assertNull(dao.progress.value.firstOrNull())
     }
 
+    @Test
+    fun clearWatchDataRemovesProgressAndHistory() = runTest {
+        val dao = FakeLibraryDao()
+        val repository = LibraryRepository(dao, backgroundScope, now = { 5_000L })
+        val selection = selection("tt1:1:1", "S01E01")
+        repository.recordStarted(selection, durationMs = 600_000L)
+        repository.recordProgress(selection, positionMs = 60_000L, durationMs = 600_000L)
+        runCurrent()
+
+        repository.clearWatchData()
+
+        assertTrue(dao.progress.value.isEmpty())
+        assertTrue(dao.history.value.isEmpty())
+    }
+
+    @Test
+    fun importRemoteProgressAndCompletionUsesStremioState() = runTest {
+        val dao = FakeLibraryDao()
+        val repository = LibraryRepository(dao, backgroundScope, now = { 5_000L })
+        val item = com.cliuwu.app.data.account.StremioLibraryItem(
+            id = "tt1",
+            name = "Remote Show",
+            type = "series",
+            posterUrl = "https://poster.test/remote.jpg",
+            videoId = "tt1:1:1",
+            positionMs = 120_000L,
+            durationMs = 600_000L,
+            timesWatched = 0,
+            flaggedWatched = false,
+            lastModifiedMs = 123_000L,
+            removed = false,
+        )
+
+        repository.importRemoteFavorite(item)
+        repository.importRemoteProgress(item)
+
+        assertEquals(1, dao.favorites.value.size)
+        assertEquals("Remote Show", repository.observeContinueWatching().first().single().title)
+        assertEquals(120_000L, dao.progress.value.single().positionMs)
+        assertEquals(123_000L, dao.history.value.single().watchedAt)
+
+        repository.importRemoteProgress(item.copy(flaggedWatched = true))
+        assertTrue(dao.progress.value.isEmpty())
+        assertTrue(dao.history.value.single().completed)
+    }
+
+    @Test
+    fun remoteShortProgressBelowFiveSecondsIsNotMarkedCompleted() = runTest {
+        val dao = FakeLibraryDao()
+        val repository = LibraryRepository(dao, backgroundScope, now = { 5_000L })
+        val item = com.cliuwu.app.data.account.StremioLibraryItem(
+            id = "tt1",
+            name = "Remote Show",
+            type = "series",
+            posterUrl = null,
+            videoId = "tt1:1:1",
+            positionMs = 1_000L,
+            durationMs = 600_000L,
+            timesWatched = 0,
+            flaggedWatched = false,
+            lastModifiedMs = null,
+            removed = false,
+        )
+
+        repository.importRemoteProgress(item)
+
+        assertTrue(dao.progress.value.isEmpty())
+        assertTrue(dao.history.value.none { it.completed })
+    }
+
+    @Test
+    fun remoteImportPreservesExistingFavoriteAndNewerLocalProgress() = runTest {
+        val dao = FakeLibraryDao()
+        val repository = LibraryRepository(dao, backgroundScope, now = { 5_000L })
+        val selection = selection(videoId = "tt1:1:1", label = "S01E01")
+        repository.setFavorite(favoriteMedia().copy(meta = "Local Meta", style = ArtStyle.OceanDusk), true)
+        repository.recordStarted(selection, durationMs = 600_000L)
+        repository.recordProgress(selection, positionMs = 300_000L, durationMs = 600_000L)
+        runCurrent()
+        val item = com.cliuwu.app.data.account.StremioLibraryItem(
+            id = "tt1",
+            name = "Remote Show",
+            type = "series",
+            posterUrl = null,
+            videoId = "tt1:1:1",
+            positionMs = 60_000L,
+            durationMs = 600_000L,
+            timesWatched = 0,
+            flaggedWatched = false,
+            lastModifiedMs = 1_000L,
+            removed = false,
+        )
+
+        repository.importRemoteFavorite(item)
+        repository.importRemoteProgress(item)
+
+        assertEquals("Local Meta", dao.favorites.value.single().meta)
+        assertEquals(300_000L, dao.progress.value.single().positionMs)
+    }
+
     private fun favoriteMedia() = MediaItem(
         id = "tt1",
         title = "Title",
@@ -275,5 +375,13 @@ private class FakeLibraryDao : LibraryDao {
         progress.value = progress.value.filterNot {
             it.mediaId == mediaId && it.mediaType == mediaType && it.videoId != keepVideoId
         }
+    }
+
+    override suspend fun clearProgress() {
+        progress.value = emptyList()
+    }
+
+    override suspend fun clearHistory() {
+        history.value = emptyList()
     }
 }

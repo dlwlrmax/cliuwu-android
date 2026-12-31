@@ -201,6 +201,11 @@ class MpvPlayerEngine(context: Context) : PlayerEngine {
             )
         } ?: player.setOptionString("start", "none")
         request.slang?.let { player.setOptionString("slang", it) }
+        if (!request.options.hardwareDecoding) {
+            if (player.setOptionString("hwdec", "no") < 0) {
+                Log.w(TAG, "Failed to apply playback option hwdec")
+            }
+        }
         for ((name, value) in MpvConfig.styleOptions(request.options.subtitleStyle, request.options.playbackSpeed)) {
             if (player.setOptionString(name, value) < 0) {
                 Log.w(TAG, "Failed to apply playback option $name")

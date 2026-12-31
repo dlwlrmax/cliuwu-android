@@ -171,6 +171,10 @@ fun CliuwuApp(container: AppContainer) {
                 SettingsScreen(
                     preferences = container.preferences,
                     updater = container.appUpdater,
+                    accountClient = container.stremioAccountClient,
+                    syncRepository = container.stremioSyncRepository,
+                    syncTarget = container.stremioSyncTarget,
+                    libraryRepository = container.libraryRepository,
                     onBack = { navController.popBackStack() },
                     onOpenAddons = { navigateTopLevel("addons") },
                 )

@@ -44,4 +44,10 @@ interface LibraryDao {
         "DELETE FROM watch_progress WHERE mediaId = :mediaId AND mediaType = :mediaType AND videoId != :keepVideoId",
     )
     suspend fun deleteProgressForMedia(mediaId: String, mediaType: String, keepVideoId: String)
+
+    @Query("DELETE FROM watch_progress")
+    suspend fun clearProgress()
+
+    @Query("DELETE FROM watch_history")
+    suspend fun clearHistory()
 }

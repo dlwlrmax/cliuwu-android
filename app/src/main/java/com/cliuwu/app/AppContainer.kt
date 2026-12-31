@@ -4,6 +4,9 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import androidx.room.Room
+import com.cliuwu.app.data.account.AppStremioSyncTarget
+import com.cliuwu.app.data.account.StremioAccountClient
+import com.cliuwu.app.data.account.StremioSyncRepository
 import com.cliuwu.app.data.addon.AddonClient
 import com.cliuwu.app.data.addon.AddonUrl
 import com.cliuwu.app.data.addon.DefaultAddons
@@ -60,6 +63,9 @@ class AppContainer(context: Context) {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val resumeStore = PreferenceResumeStore(preferences, applicationScope)
     val libraryRepository = LibraryRepository(database.libraryDao(), applicationScope)
+    val stremioAccountClient = StremioAccountClient(httpClient)
+    val stremioSyncRepository = StremioSyncRepository(stremioAccountClient)
+    val stremioSyncTarget = AppStremioSyncTarget(addonRepository, libraryRepository)
 
     init {
         applicationScope.launch {
